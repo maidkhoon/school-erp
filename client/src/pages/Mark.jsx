@@ -1,41 +1,56 @@
 import { useCallback, useEffect, useState } from 'react'
 import { absentMessage, api, todayIST, waLink } from '../api'
 import { useAuth } from '../App'
+import { Alert, Badge, EmptyState, Field, PageHeader, Skeleton } from '../components/ui'
+import { IconCheck } from '../components/Icons'
 
 const OPTS = [
-  ['P', 'Present', 'bg-forest text-white', 'border-forest text-forest'],
-  ['A', 'Absent', 'bg-red-700 text-white', 'border-red-700 text-red-700'],
-  ['L', 'Leave', 'bg-saffron text-black', 'border-saffron text-[#8a5410]'],
+  ['P', 'Present', 'bg-forest text-white border-forest', 'border-forest/40 text-forest hover:bg-emerald-50'],
+  ['A', 'Absent', 'bg-danger text-white border-danger', 'border-red-300 text-danger hover:bg-red-50'],
+  ['L', 'Leave', 'bg-saffron text-[#1b1305] border-saffron', 'border-amber-300 text-warn hover:bg-amber-50'],
 ]
 
 export function AbsentAlerts({ date, classId }) {
   const [list, setList] = useState([])
-  const load = useCallback(() => api(`/reports/absent?date=${date}${classId ? `&classId=${classId}` : ''}`).then((d) => setList(d.absentees)).catch(() => setList([])), [date, classId])
+  const load = useCallback(
+    () => api(`/reports/absent?date=${date}${classId ? `&classId=${classId}` : ''}`).then((d) => setList(d.absentees)).catch(() => setList([])),
+    [date, classId],
+  )
   useEffect(() => { load() }, [load])
   if (!list.length) return null
+
   async function sent(s) {
     await api('/alerts/log', { method: 'POST', body: { studentId: s.id, date } })
     load()
   }
+
   return (
     <section className="card mt-6" aria-labelledby="alerts-h">
-      <h3 id="alerts-h" className="font-serif text-lg text-navy">Alert parents of absent students</h3>
-      <p className="text-xs text-navy/60">Opens WhatsApp with a ready message. You press Send there.</p>
-      <ul className="mt-3 divide-y divide-navy/10">
+      <div className="mb-3">
+        <h3 id="alerts-h" className="text-lg font-bold text-navy">Alert parents of absent students ({list.length})</h3>
+        <p className="text-xs text-muted">Opens WhatsApp with a ready message. Press Send in WhatsApp.</p>
+      </div>
+      <ul className="divide-y divide-[var(--navy-border)]">
         {list.map((s) => {
           const href = waLink(s.guardian_phone, absentMessage(s, date))
           return (
-            <li key={s.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-              <span>
-                <span className="font-medium">{s.name}</span>
-                <span className="text-sm text-navy/60"> · {s.class_name} {s.section} · {s.guardian_phone || 'no phone'}</span>
-              </span>
+            <li key={s.id} className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-1 last:pb-1">
+              <div className="min-w-0">
+                <p className="font-semibold text-ink">{s.name}</p>
+                <p className="text-xs text-muted">{s.class_name} {s.section} · {s.guardian_phone || 'No phone on file'}</p>
+              </div>
               {href ? (
-                <a href={href} target="_blank" rel="noopener noreferrer" onClick={() => sent(s)} className={`btn ${s.alerted ? 'btn-alt' : 'btn-saf'} text-sm`}>
-                  {s.alerted ? 'Alerted ✓ (send again)' : 'WhatsApp parent'}
+                <a
+                  href={href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => sent(s)}
+                  className={`btn !min-h-10 !text-xs ${s.alerted ? 'btn-alt' : 'btn-saf'}`}
+                >
+                  {s.alerted ? <><IconCheck className="h-4 w-4" /> Alerted (send again)</> : 'WhatsApp parent'}
                 </a>
               ) : (
-                <span className="text-sm text-red-700">Add guardian phone</span>
+                <Badge tone="danger">Add guardian phone</Badge>
               )}
             </li>
           )
@@ -47,7 +62,7 @@ export function AbsentAlerts({ date, classId }) {
 
 export default function Mark() {
   const { user } = useAuth()
-  const [classes, setClasses] = useState([])
+  const [classes, setClasses] = useState(null)
   const [classId, setClassId] = useState('')
   const [date, setDate] = useState(todayIST())
   const [data, setData] = useState(null)
@@ -57,7 +72,10 @@ export default function Mark() {
   const [savedTick, setSavedTick] = useState(0)
 
   useEffect(() => {
-    api('/classes').then((c) => { setClasses(c); if (c[0]) setClassId(String(c[0].id)) })
+    api('/classes').then((c) => {
+      setClasses(c)
+      if (c[0]) setClassId(String(c[0].id))
+    }).catch(() => setClasses([]))
   }, [])
 
   useEffect(() => {
@@ -76,7 +94,10 @@ export default function Mark() {
     if (unmarked) return setMsg({ err: true, text: `${unmarked} student(s) not marked yet. Mark everyone, then save.` })
     setBusy(true)
     try {
-      await api('/attendance', { method: 'PUT', body: { classId: Number(classId), date, records: data.students.map((s) => ({ studentId: s.id, status: marks[s.id] })) } })
+      await api('/attendance', {
+        method: 'PUT',
+        body: { classId: Number(classId), date, records: data.students.map((s) => ({ studentId: s.id, status: marks[s.id] })) },
+      })
       setMsg({ text: 'Attendance saved.' })
       setSavedTick((t) => t + 1)
     } catch (e) {
@@ -86,41 +107,90 @@ export default function Mark() {
     }
   }
 
-  if (!classes.length) return <p className="card">{user.role === 'admin' ? 'No classes yet. Add students (Students tab) or import a CSV to create classes.' : 'No class has been assigned to you yet. Ask the admin.'}</p>
+  if (classes === null) return <Skeleton rows={5} />
+  if (!classes.length) {
+    return (
+      <EmptyState
+        title="No classes available"
+        body={user.role === 'admin'
+          ? 'Add students in the Students tab or import a CSV to create classes.'
+          : 'No class has been assigned to your login yet. Please ask your school admin.'}
+      />
+    )
+  }
 
   return (
-    <div>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div>
-          <label htmlFor="cls" className="text-sm font-semibold">Class</label>
-          <select id="cls" className="inp mt-1" value={classId} onChange={(e) => setClassId(e.target.value)}>
+    <div className="space-y-4">
+      <PageHeader title="Mark attendance" subtitle="Select a class and tap Present, Absent, or Leave for each student." />
+
+      <div className="card grid gap-3 sm:grid-cols-2">
+        <Field id="cls" label="Class">
+          <select id="cls" className="inp" value={classId} onChange={(e) => setClassId(e.target.value)}>
             {classes.map((c) => <option key={c.id} value={c.id}>{c.name} {c.section} ({c.students})</option>)}
           </select>
-        </div>
-        <div>
-          <label htmlFor="dt" className="text-sm font-semibold">Date</label>
-          <input id="dt" type="date" className="inp mt-1" value={date} max={todayIST()} disabled={user.role !== 'admin'} onChange={(e) => setDate(e.target.value)} />
-        </div>
+        </Field>
+        <Field id="dt" label="Date" hint={user.role !== 'admin' ? 'Teachers mark today’s attendance only.' : undefined}>
+          <input
+            id="dt"
+            type="date"
+            className="inp"
+            value={date}
+            max={todayIST()}
+            disabled={user.role !== 'admin'}
+            onChange={(e) => setDate(e.target.value)}
+          />
+        </Field>
       </div>
 
       {data && (
         <>
-          <div className="mt-5 flex flex-wrap items-center gap-3">
-            <button className="btn btn-alt" disabled={!data.editable} onClick={() => setMarks(Object.fromEntries(data.students.map((s) => [s.id, 'P'])))}>Mark all present</button>
-            <p className="text-sm" aria-live="polite">Present {counts.P || 0} · Absent {counts.A || 0} · Leave {counts.L || 0} · Unmarked {unmarked}</p>
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--navy-border)] bg-white p-3.5 shadow-xs">
+            <div className="flex flex-wrap items-center gap-2" aria-live="polite">
+              <Badge tone="success">Present: {counts.P || 0}</Badge>
+              <Badge tone="danger">Absent: {counts.A || 0}</Badge>
+              <Badge tone="warn">Leave: {counts.L || 0}</Badge>
+              {unmarked > 0 && <Badge tone="neutral">Unmarked: {unmarked}</Badge>}
+            </div>
+            <button
+              type="button"
+              className="btn btn-alt !min-h-10 !text-xs"
+              disabled={!data.editable || !data.students.length}
+              onClick={() => setMarks(Object.fromEntries(data.students.map((s) => [s.id, 'P'])))}
+            >
+              Mark all present
+            </button>
           </div>
-          {!data.editable && <p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm">This date is read-only for your account.</p>}
 
-          {data.students.length === 0 ? <p className="card mt-4">No students in this class yet.</p> : (
-            <ul className="mt-4 space-y-2">
+          {!data.editable && (
+            <Alert msg={{ err: false, text: 'This date is read-only for your account.' }} />
+          )}
+
+          {data.students.length === 0 ? (
+            <EmptyState title="No students in this class" body="Add students to this class to start marking attendance." />
+          ) : (
+            <ul className="space-y-2">
               {data.students.map((s) => (
-                <li key={s.id} className="card flex flex-wrap items-center justify-between gap-3 !py-3">
-                  <span><span className="mr-2 text-sm text-navy/50">{s.roll_no ?? '-'}</span><span className="font-medium">{s.name}</span></span>
-                  <div className="flex gap-2" role="group" aria-label={`Attendance for ${s.name}`}>
+                <li key={s.id} className="card flex flex-col gap-2.5 !p-3.5 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex items-baseline gap-2.5">
+                    <span className="inline-flex min-w-7 justify-center rounded-md bg-surface-2 px-1.5 py-0.5 text-xs font-semibold text-muted">
+                      {s.roll_no ?? '-'}
+                    </span>
+                    <span className="font-semibold text-ink">{s.name}</span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 sm:flex" role="group" aria-label={`Attendance for ${s.name}`}>
                     {OPTS.map(([k, label, on, off]) => (
-                      <button key={k} type="button" disabled={!data.editable} aria-pressed={marks[s.id] === k}
+                      <button
+                        key={k}
+                        type="button"
+                        disabled={!data.editable}
+                        aria-pressed={marks[s.id] === k}
                         onClick={() => setMarks((m) => ({ ...m, [s.id]: k }))}
-                        className={`min-w-20 rounded-xl border px-3 py-2 text-sm font-semibold ${marks[s.id] === k ? on : `bg-white ${off}`}`}>{label}</button>
+                        className={`min-h-11 rounded-xl border px-3 py-2 text-sm font-semibold transition sm:min-w-22 ${
+                          marks[s.id] === k ? on : `bg-white ${off}`
+                        }`}
+                      >
+                        {label}
+                      </button>
                     ))}
                   </div>
                 </li>
@@ -128,10 +198,22 @@ export default function Mark() {
             </ul>
           )}
 
-          <div className="sticky bottom-0 -mx-4 mt-4 bg-cream/95 px-4 py-3 backdrop-blur">
-            <button className="btn btn-saf w-full sm:w-auto" disabled={busy || !data.editable || !data.students.length} onClick={save}>{busy ? 'Saving…' : 'Save attendance'}</button>
-            {msg && <p role={msg.err ? 'alert' : 'status'} className={`mt-2 text-sm ${msg.err ? 'text-red-700' : 'text-forest'}`}>{msg.text}</p>}
+          <div className="sticky bottom-14 z-20 -mx-4 border-t border-[var(--navy-border)] bg-cream/95 px-4 py-3 backdrop-blur md:bottom-0 md:mx-0 md:rounded-2xl md:border">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <button
+                type="button"
+                className="btn btn-saf w-full sm:w-auto"
+                disabled={busy || !data.editable || !data.students.length}
+                onClick={save}
+              >
+                {busy ? 'Saving…' : 'Save attendance'}
+              </button>
+              <div className="w-full sm:w-auto sm:flex-1">
+                <Alert msg={msg} />
+              </div>
+            </div>
           </div>
+
           <AbsentAlerts key={savedTick} date={date} classId={classId} />
         </>
       )}

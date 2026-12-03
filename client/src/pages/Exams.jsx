@@ -2,12 +2,8 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, downloadCsv } from '../api'
 import { useAuth } from '../App'
+import { Alert, Badge, EmptyState, Field, PageHeader, Tabs } from '../components/ui'
 
-function Notice({ msg }) {
-  return msg ? <p role={msg.err ? 'alert' : 'status'} className={`card text-sm ${msg.err ? 'text-red-700' : 'text-forest'}`}>{msg.text}</p> : null
-}
-
-// exam + class pickers shared by the tabs
 function usePickers() {
   const [exams, setExams] = useState([])
   const [classes, setClasses] = useState([])
@@ -17,11 +13,17 @@ function usePickers() {
   useEffect(() => { reload(); api('/classes').then((c) => { setClasses(c); if (c[0]) setClassId(String(c[0].id)) }) }, [reload])
   const exam = exams.find((e) => String(e.id) === examId)
   const pickers = (
-    <div className="card flex flex-wrap items-end gap-3">
-      <div><label htmlFor="ex" className="text-sm font-semibold">Exam</label>
-        <select id="ex" className="inp mt-1" value={examId} onChange={(e) => setExamId(e.target.value)}>{exams.map((e) => <option key={e.id} value={e.id}>{e.name}{e.published ? ' (published)' : ''}</option>)}</select></div>
-      <div><label htmlFor="cx" className="text-sm font-semibold">Class</label>
-        <select id="cx" className="inp mt-1" value={classId} onChange={(e) => setClassId(e.target.value)}>{classes.map((c) => <option key={c.id} value={c.id}>{c.name} {c.section}</option>)}</select></div>
+    <div className="card grid gap-3 sm:grid-cols-2">
+      <Field id="ex" label="Exam">
+        <select id="ex" className="inp" value={examId} onChange={(e) => setExamId(e.target.value)}>
+          {exams.map((e) => <option key={e.id} value={e.id}>{e.name}{e.published ? ' (published)' : ''}</option>)}
+        </select>
+      </Field>
+      <Field id="cx" label="Class">
+        <select id="cx" className="inp" value={classId} onChange={(e) => setClassId(e.target.value)}>
+          {classes.map((c) => <option key={c.id} value={c.id}>{c.name} {c.section}</option>)}
+        </select>
+      </Field>
     </div>
   )
   return { exams, exam, examId, classId, pickers, reload }
@@ -58,33 +60,66 @@ function Marks() {
   return (
     <div className="space-y-4">
       {pickers}
-      <Notice msg={msg} />
-      {locked && <p className="card text-sm text-saffron">This exam is published, so marks are locked. Ask the admin to unpublish to make corrections.</p>}
-      {!subjects.length && examId && <p className="card text-sm text-navy/70">No subjects set for this exam and class yet. The admin adds them in "Exam setup".</p>}
+      <Alert msg={msg} />
+      {locked && <Alert msg={{ err: false, text: 'This exam is published, so marks are locked. Ask the admin to unpublish to make corrections.' }} />}
+      {!subjects.length && examId && (
+        <EmptyState title="No subjects set" body='No subjects are configured for this exam and class yet. The admin can add them in "Exam setup".' />
+      )}
       {subjects.length > 0 && (
-        <div className="card flex flex-wrap items-end gap-3">
-          <div><label htmlFor="sb" className="text-sm font-semibold">Subject</label>
-            <select id="sb" className="inp mt-1" value={subjectId} onChange={(e) => setSubjectId(e.target.value)}>{subjects.map((s) => <option key={s.id} value={s.id}>{s.subject} (max {s.max_marks})</option>)}</select></div>
-          {data && <p className="text-sm text-navy/70">Pass marks: {data.subject.pass_marks} of {data.subject.max_marks}</p>}
+        <div className="card flex flex-wrap items-end justify-between gap-3">
+          <Field id="sb" label="Subject" className="min-w-52">
+            <select id="sb" className="inp" value={subjectId} onChange={(e) => setSubjectId(e.target.value)}>
+              {subjects.map((s) => <option key={s.id} value={s.id}>{s.subject} (max {s.max_marks})</option>)}
+            </select>
+          </Field>
+          {data && <Badge tone="brand">Pass marks: {data.subject.pass_marks} / {data.subject.max_marks}</Badge>}
         </div>
       )}
       {data && (
-        <div className="card overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead><tr><th>Roll</th><th>Name</th><th>Marks</th><th>Absent</th></tr></thead>
-            <tbody>
-              {data.students.map((s) => (
-                <tr key={s.id}>
-                  <td>{s.roll_no ?? ''}</td><td className="font-medium">{s.name}</td>
-                  <td><input aria-label={`Marks for ${s.name}`} type="number" min="0" max={data.subject.max_marks} step="0.5" className="inp w-24" disabled={locked || vals[s.id]?.absent}
-                    value={vals[s.id]?.marks ?? ''} onChange={(e) => setVals({ ...vals, [s.id]: { ...vals[s.id], marks: e.target.value } })} /></td>
-                  <td><input aria-label={`${s.name} absent`} type="checkbox" disabled={locked} checked={!!vals[s.id]?.absent} onChange={(e) => setVals({ ...vals, [s.id]: { marks: '', absent: e.target.checked } })} /></td>
-                </tr>
-              ))}
-              {!data.students.length && <tr><td colSpan="4" className="text-navy/60">No students in this class.</td></tr>}
-            </tbody>
-          </table>
-          {!locked && data.students.length > 0 && <button className="btn btn-saf mt-3" onClick={save}>Save marks</button>}
+        <div className="card space-y-4">
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead><tr><th>Roll</th><th>Name</th><th>Marks</th><th>Absent</th></tr></thead>
+              <tbody>
+                {data.students.map((s) => (
+                  <tr key={s.id}>
+                    <td className="text-muted">{s.roll_no ?? ''}</td>
+                    <td className="font-semibold text-ink">{s.name}</td>
+                    <td>
+                      <input
+                        aria-label={`Marks for ${s.name}`}
+                        type="number"
+                        min="0"
+                        max={data.subject.max_marks}
+                        step="0.5"
+                        className="inp w-24"
+                        disabled={locked || vals[s.id]?.absent}
+                        value={vals[s.id]?.marks ?? ''}
+                        onChange={(e) => setVals({ ...vals, [s.id]: { ...vals[s.id], marks: e.target.value } })}
+                      />
+                    </td>
+                    <td>
+                      <label className="inline-flex min-h-10 items-center gap-2">
+                        <input
+                          aria-label={`${s.name} absent`}
+                          type="checkbox"
+                          className="h-4 w-4"
+                          disabled={locked}
+                          checked={!!vals[s.id]?.absent}
+                          onChange={(e) => setVals({ ...vals, [s.id]: { marks: '', absent: e.target.checked } })}
+                        />
+                        <span className="text-xs text-muted sm:hidden">AB</span>
+                      </label>
+                    </td>
+                  </tr>
+                ))}
+                {!data.students.length && <tr><td colSpan="4" className="py-5 text-center text-muted">No students in this class.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+          {!locked && data.students.length > 0 && (
+            <button type="button" className="btn btn-saf" onClick={save}>Save marks</button>
+          )}
         </div>
       )}
     </div>
@@ -99,30 +134,57 @@ function Results() {
   return (
     <div className="space-y-4">
       {pickers}
-      {err && <p role="alert" className="card text-sm text-red-700">{err}</p>}
+      {err && <Alert msg={{ err: true, text: err }} />}
       {d && (
-        <div className="card overflow-x-auto">
-          <div className="mb-2 flex items-center justify-between gap-3">
-            <p className="text-sm text-navy/70">{d.subjects.length ? `Total out of ${d.maxTotal}` : 'No subjects set for this class yet.'}</p>
-            <button className="btn btn-alt" disabled={!d.rows.length} onClick={() => downloadCsv(`results-${d.exam.name}.csv`.replace(/\s+/g, '_'), [['Roll', 'Adm no', 'Name', ...d.subjects.map((s) => s.subject), 'Total', '%', 'Grade', 'Result', 'Rank'], ...d.rows.map((r) => [r.roll_no, r.admission_no, r.name, ...r.cells.map((c) => (c ? (c.absent ? 'AB' : c.marks) : '')), r.total, r.percent ?? '', r.grade ?? '', r.result, r.rank ?? ''])])}>Download CSV</button>
+        <div className="card space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm text-muted">{d.subjects.length ? `Total out of ${d.maxTotal}` : 'No subjects set for this class yet.'}</p>
+            <button
+              type="button"
+              className="btn btn-alt"
+              disabled={!d.rows.length}
+              onClick={() => downloadCsv(
+                `results-${d.exam.name}.csv`.replace(/\s+/g, '_'),
+                [['Roll', 'Adm no', 'Name', ...d.subjects.map((s) => s.subject), 'Total', '%', 'Grade', 'Result', 'Rank'], ...d.rows.map((r) => [r.roll_no, r.admission_no, r.name, ...r.cells.map((c) => (c ? (c.absent ? 'AB' : c.marks) : '')), r.total, r.percent ?? '', r.grade ?? '', r.result, r.rank ?? ''])],
+              )}
+            >
+              Download CSV
+            </button>
           </div>
-          <table className="w-full text-sm">
-            <thead><tr><th>Roll</th><th>Name</th>{d.subjects.map((s) => <th key={s.id}>{s.subject}<br /><span className="font-normal text-navy/60">/{s.max_marks}</span></th>)}<th>Total</th><th>%</th><th>Grade</th><th>Result</th><th>Rank</th><th><span className="sr-only">Report card</span></th></tr></thead>
-            <tbody>
-              {d.rows.map((r) => (
-                <tr key={r.id}>
-                  <td>{r.roll_no ?? ''}</td><td className="font-medium">{r.name}</td>
-                  {r.cells.map((c, i) => <td key={i} className={c?.failed ? 'font-semibold text-red-700' : ''}>{c ? (c.absent ? 'AB' : c.marks) : '-'}</td>)}
-                  <td>{r.total}</td><td>{r.percent ?? '-'}</td><td>{r.grade ?? '-'}</td>
-                  <td className={r.result === 'FAIL' ? 'font-semibold text-red-700' : r.result === 'PASS' ? 'text-forest' : 'text-navy/50'}>{r.result}</td>
-                  <td>{r.rank ?? '-'}</td>
-                  <td>{r.result !== 'PENDING' && <Link className="underline" to={`/reportcard/${d.exam.id}/${r.id}`} target="_blank">Report card</Link>}</td>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr>
+                  <th>Roll</th><th>Name</th>
+                  {d.subjects.map((s) => <th key={s.id}>{s.subject}<br /><span className="font-normal text-muted">/{s.max_marks}</span></th>)}
+                  <th>Total</th><th>%</th><th>Grade</th><th>Result</th><th>Rank</th><th><span className="sr-only">Report card</span></th>
                 </tr>
-              ))}
-              {!d.rows.length && <tr><td colSpan={d.subjects.length + 8} className="text-navy/60">No students in this class.</td></tr>}
-            </tbody>
-          </table>
-          <p className="mt-2 text-xs text-navy/60">AB = absent. Red marks are below pass marks. PENDING = some subjects still have no marks.</p>
+              </thead>
+              <tbody>
+                {d.rows.map((r) => (
+                  <tr key={r.id}>
+                    <td className="text-muted">{r.roll_no ?? ''}</td>
+                    <td className="font-semibold text-ink">{r.name}</td>
+                    {r.cells.map((c, i) => <td key={i} className={c?.failed ? 'font-semibold text-danger' : ''}>{c ? (c.absent ? 'AB' : c.marks) : '-'}</td>)}
+                    <td className="font-semibold">{r.total}</td>
+                    <td>{r.percent ?? '-'}</td>
+                    <td>{r.grade ?? '-'}</td>
+                    <td>
+                      <Badge tone={r.result === 'FAIL' ? 'danger' : r.result === 'PASS' ? 'success' : 'neutral'}>
+                        {r.result}
+                      </Badge>
+                    </td>
+                    <td>{r.rank ?? '-'}</td>
+                    <td className="whitespace-nowrap">
+                      {r.result !== 'PENDING' && <Link className="font-medium text-navy underline" to={`/reportcard/${d.exam.id}/${r.id}`} target="_blank">Report card</Link>}
+                    </td>
+                  </tr>
+                ))}
+                {!d.rows.length && <tr><td colSpan={d.subjects.length + 8} className="py-5 text-center text-muted">No students in this class.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+          <p className="text-xs text-muted">AB = absent. Red marks are below pass marks. PENDING = some subjects still have no marks.</p>
         </div>
       )}
     </div>
@@ -145,36 +207,55 @@ function Setup() {
 
   return (
     <div className="space-y-5">
-      <Notice msg={msg} />
+      <Alert msg={msg} />
       <form className="card flex flex-wrap items-end gap-3" aria-label="Create exam" onSubmit={(e) => { e.preventDefault(); run(async () => { await api('/exams', { method: 'POST', body: { name } }); setName('') }, 'Exam created.') }}>
-        <div><label htmlFor="en" className="text-sm font-semibold">New exam</label><input id="en" className="inp mt-1" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Half Yearly 2026" required /></div>
+        <Field id="en" label="New exam" className="min-w-52 flex-1">
+          <input id="en" className="inp" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Half Yearly 2026" required />
+        </Field>
         <button className="btn">Create exam</button>
       </form>
       {pickers}
       {exam && (
         <div className="card flex flex-wrap items-center justify-between gap-3">
-          <p className="text-sm">{exam.published ? 'Published: marks and subjects are locked.' : 'Not published: teachers can enter marks.'}</p>
-          <button className="btn btn-alt" onClick={() => run(() => api(`/exams/${exam.id}/publish`, { method: 'PUT', body: { published: !exam.published } }), exam.published ? 'Unpublished.' : 'Published and locked.')}>{exam.published ? 'Unpublish' : 'Publish & lock'}</button>
+          <div className="flex items-center gap-2">
+            <Badge tone={exam.published ? 'success' : 'warn'}>{exam.published ? 'Published & locked' : 'Draft'}</Badge>
+            <p className="text-sm text-muted">{exam.published ? 'Marks and subjects are locked.' : 'Teachers can enter marks.'}</p>
+          </div>
+          <button
+            type="button"
+            className="btn btn-alt"
+            onClick={() => run(() => api(`/exams/${exam.id}/publish`, { method: 'PUT', body: { published: !exam.published } }), exam.published ? 'Unpublished.' : 'Published and locked.')}
+          >
+            {exam.published ? 'Unpublish' : 'Publish & lock'}
+          </button>
         </div>
       )}
       {exam && (
         <div className="card space-y-3">
-          <h3 className="font-serif text-lg text-navy">Subjects for this exam and class</h3>
+          <h3 className="text-base font-bold text-navy">Subjects for this exam and class</h3>
           {rows.map((r, i) => (
             <div key={i} className="flex flex-wrap items-end gap-2">
-              <div><label className="text-xs font-semibold" htmlFor={`s${i}`}>Subject</label><input id={`s${i}`} className="inp mt-1" value={r.subject} onChange={(e) => set(i, 'subject', e.target.value)} disabled={exam.published} /></div>
-              <div><label className="text-xs font-semibold" htmlFor={`m${i}`}>Max marks</label><input id={`m${i}`} type="number" min="1" className="inp mt-1 w-24" value={r.maxMarks} onChange={(e) => set(i, 'maxMarks', e.target.value)} disabled={exam.published} /></div>
-              <div><label className="text-xs font-semibold" htmlFor={`p${i}`}>Pass marks</label><input id={`p${i}`} type="number" min="0" className="inp mt-1 w-24" value={r.passMarks} onChange={(e) => set(i, 'passMarks', e.target.value)} disabled={exam.published} /></div>
-              {!exam.published && <button type="button" className="text-sm text-red-700 underline" onClick={() => setRows(rows.filter((_, j) => j !== i))}>Remove</button>}
+              <Field id={`s${i}`} label="Subject" className="min-w-40 flex-1">
+                <input id={`s${i}`} className="inp" value={r.subject} onChange={(e) => set(i, 'subject', e.target.value)} disabled={exam.published} />
+              </Field>
+              <Field id={`m${i}`} label="Max marks" className="w-24">
+                <input id={`m${i}`} type="number" min="1" className="inp" value={r.maxMarks} onChange={(e) => set(i, 'maxMarks', e.target.value)} disabled={exam.published} />
+              </Field>
+              <Field id={`p${i}`} label="Pass marks" className="w-24">
+                <input id={`p${i}`} type="number" min="0" className="inp" value={r.passMarks} onChange={(e) => set(i, 'passMarks', e.target.value)} disabled={exam.published} />
+              </Field>
+              {!exam.published && (
+                <button type="button" className="mb-2 text-sm font-medium text-danger underline" onClick={() => setRows(rows.filter((_, j) => j !== i))}>Remove</button>
+              )}
             </div>
           ))}
           {!exam.published && (
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-2 pt-1">
               <button type="button" className="btn btn-alt" onClick={() => setRows([...rows, { subject: '', maxMarks: '100', passMarks: '33' }])}>Add subject</button>
               <button type="button" className="btn btn-saf" onClick={() => run(() => api(`/exams/${examId}/subjects`, { method: 'PUT', body: { classId: Number(classId), items: rows } }), 'Subjects saved.')}>Save subjects</button>
             </div>
           )}
-          <p className="text-xs text-navy/60">Removing a subject deletes the marks already entered for it.</p>
+          <p className="text-xs text-muted">Removing a subject deletes the marks already entered for it.</p>
         </div>
       )}
     </div>
@@ -187,9 +268,8 @@ export default function Exams() {
   const [tab, setTab] = useState('marks')
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Exam sections">
-        {tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`rounded-full border border-navy/30 px-3 py-1.5 text-sm font-medium ${tab === k ? 'bg-saffron text-black' : 'bg-white'}`}>{l}</button>)}
-      </div>
+      <PageHeader title="Exams & report cards" subtitle="Enter subject marks, review class results, and publish report cards." />
+      <Tabs items={tabs} value={tab} onChange={setTab} label="Exam sections" />
       {tab === 'marks' && <Marks />}
       {tab === 'results' && <Results />}
       {tab === 'setup' && <Setup />}

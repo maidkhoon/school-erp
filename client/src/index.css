@@ -2,19 +2,164 @@
 
 @theme {
   --color-navy: #0f2742;
-  --color-forest: #2f5d3a;
-  --color-cream: #faf4e6;
+  --color-forest: #215e3b;
+  --color-cream: #faf7f0;
   --color-saffron: #d98a2b;
   --color-gold: #b8923f;
+  --color-danger: #b91c1c;
+  --color-warn: #b45309;
+  --color-ink: #182230;
+  --color-muted: #4b5565;
+  --color-surface: #ffffff;
+  --color-surface-2: #f3efe6;
 }
-body { background: var(--color-cream); color: #1b2430; font-family: Inter, system-ui, sans-serif; }
-:focus-visible { outline: 3px solid var(--color-saffron); outline-offset: 2px; }
-.inp { width: 100%; border: 1px solid rgba(15,39,66,.25); border-radius: .75rem; background: #fff; padding: .6rem .8rem; }
-.btn { border-radius: .75rem; padding: .6rem 1rem; font-weight: 600; background: var(--color-navy); color: #fff; }
-.btn:hover { opacity: .9 }
-.btn:disabled { opacity: .5; cursor: not-allowed }
-.btn-alt { background: transparent; color: var(--color-navy); border: 1px solid var(--color-navy); }
-.btn-saf { background: var(--color-saffron); color: #1b1305; }
-.card { background: #fff; border: 1px solid rgba(15,39,66,.12); border-radius: 1rem; padding: 1rem; }
-th { text-align: left; font-size: .75rem; text-transform: uppercase; letter-spacing: .06em; color: rgba(15,39,66,.65); }
-td, th { padding: .5rem .6rem; border-bottom: 1px solid rgba(15,39,66,.08); }
+
+:root {
+  --navy-soft: color-mix(in srgb, var(--color-navy) 8%, white);
+  --navy-tint: color-mix(in srgb, var(--color-navy) 14%, white);
+  --navy-border: color-mix(in srgb, var(--color-navy) 16%, transparent);
+  --shadow-card: 0 1px 2px rgba(15, 39, 66, 0.05), 0 1px 3px rgba(15, 39, 66, 0.04);
+  --shadow-bar: 0 -2px 10px rgba(15, 39, 66, 0.07);
+}
+
+html {
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  background: var(--color-cream);
+  color: var(--color-ink);
+  font-family: 'Inter', 'Noto Sans Devanagari', system-ui, -apple-system, sans-serif;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+:focus-visible {
+  outline: 3px solid var(--color-saffron);
+  outline-offset: 2px;
+}
+
+.inp {
+  width: 100%;
+  min-height: 2.75rem;
+  border: 1px solid rgba(15, 39, 66, 0.22);
+  border-radius: 0.75rem;
+  background: #fff;
+  padding: 0.55rem 0.85rem;
+  font-size: 0.9375rem;
+  color: var(--color-ink);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.inp:focus {
+  border-color: var(--color-navy);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-navy) 14%, transparent);
+  outline: none;
+}
+
+.inp:disabled {
+  background: var(--color-surface-2);
+  color: var(--color-muted);
+  cursor: not-allowed;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-height: 2.75rem;
+  border-radius: 0.75rem;
+  padding: 0.55rem 1.05rem;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.25;
+  background: var(--color-navy);
+  color: #fff;
+  cursor: pointer;
+  transition: opacity 0.15s ease, background-color 0.15s ease, transform 0.1s ease;
+}
+
+.btn:hover:not(:disabled) {
+  opacity: 0.92;
+}
+
+.btn:active:not(:disabled) {
+  transform: scale(0.99);
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.btn-alt {
+  background: #fff;
+  color: var(--color-navy);
+  border: 1px solid color-mix(in srgb, var(--color-navy) 32%, transparent);
+}
+
+.btn-alt:hover:not(:disabled) {
+  background: var(--navy-soft);
+  opacity: 1;
+}
+
+.btn-saf {
+  background: var(--color-saffron);
+  color: #1b1305;
+}
+
+.btn-saf:hover:not(:disabled) {
+  background: #c77c20;
+  opacity: 1;
+}
+
+.btn-danger {
+  background: #fef2f2;
+  color: var(--color-danger);
+  border: 1px solid #fecaca;
+}
+
+.btn-danger:hover:not(:disabled) {
+  background: #fee2e2;
+  opacity: 1;
+}
+
+.card {
+  background: var(--color-surface);
+  border: 1px solid var(--navy-border);
+  border-radius: 1rem;
+  padding: 1.125rem;
+  box-shadow: var(--shadow-card);
+}
+
+th {
+  text-align: left;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--color-muted);
+}
+
+td,
+th {
+  padding: 0.65rem 0.75rem;
+  border-bottom: 1px solid rgba(15, 39, 66, 0.08);
+}
+
+@media print {
+  @page {
+    size: A4;
+    margin: 12mm;
+  }
+
+  body {
+    background: #fff !important;
+    color: #000 !important;
+  }
+
+  .card {
+    box-shadow: none !important;
+  }
+}

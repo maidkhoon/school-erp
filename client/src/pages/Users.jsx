@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
+import { Alert, Badge, EmptyState, Field, PageHeader, PromptModal } from '../components/ui'
 
 export default function Users() {
   const [users, setUsers] = useState([])
   const [classes, setClasses] = useState([])
   const [msg, setMsg] = useState(null)
+  const [modal, setModal] = useState(null) // { kind: 'email' | 'pw', user }
   const blank = { name: '', username: '', password: '', email: '', role: 'teacher', classIds: [] }
   const [nu, setNu] = useState(blank)
 
@@ -30,57 +32,113 @@ export default function Users() {
       a.click(); URL.revokeObjectURL(a.href)
     } catch (x) { setMsg({ err: true, text: x.message }) }
   }
-  function resetPw(u) {
-    const p = prompt(`New password for ${u.username} (8+ characters):`)
-    if (p) patch(u.id, { password: p }, 'Password changed.')
-  }
 
   return (
     <div className="space-y-5">
-      {msg && <p role={msg.err ? 'alert' : 'status'} className={`card text-sm ${msg.err ? 'text-red-700' : 'text-forest'}`}>{msg.text}</p>}
-      <form onSubmit={add} className="card grid gap-3 sm:grid-cols-2" aria-label="Create login">
-        <h2 className="font-serif text-lg text-navy sm:col-span-2">Create a teacher login</h2>
-        <div><label htmlFor="un" className="text-sm font-semibold">Name *</label><input id="un" className="inp mt-1" value={nu.name} onChange={(e) => setNu({ ...nu, name: e.target.value })} required /></div>
-        <div><label htmlFor="uu" className="text-sm font-semibold">Username *</label><input id="uu" className="inp mt-1" value={nu.username} onChange={(e) => setNu({ ...nu, username: e.target.value })} required autoComplete="off" /></div>
-        <div><label htmlFor="up" className="text-sm font-semibold">Password * (8+ chars)</label><input id="up" type="password" minLength={8} className="inp mt-1" value={nu.password} onChange={(e) => setNu({ ...nu, password: e.target.value })} required autoComplete="new-password" /></div>
-        <div><label htmlFor="ue" className="text-sm font-semibold">Email (for password reset)</label><input id="ue" type="email" className="inp mt-1" value={nu.email} onChange={(e) => setNu({ ...nu, email: e.target.value })} autoComplete="off" /></div>
-        <div><label htmlFor="ur" className="text-sm font-semibold">Role</label><select id="ur" className="inp mt-1" value={nu.role} onChange={(e) => setNu({ ...nu, role: e.target.value })}><option value="teacher">Teacher</option><option value="accountant">Accountant (fees)</option><option value="admin">Admin</option></select></div>
+      <PageHeader
+        title="Teachers & staff logins"
+        subtitle="Create accounts for teachers, accountants, and admins, and assign classes."
+        actions={<button type="button" className="btn btn-alt" onClick={exportAll}>Download all school data</button>}
+      />
+
+      <Alert msg={msg} />
+
+      <form onSubmit={add} className="card grid gap-4 sm:grid-cols-2" aria-label="Create login">
+        <h3 className="text-lg font-bold text-navy sm:col-span-2">Create a staff login</h3>
+        <Field id="un" label="Name *"><input id="un" className="inp" value={nu.name} onChange={(e) => setNu({ ...nu, name: e.target.value })} required /></Field>
+        <Field id="uu" label="Username *"><input id="uu" className="inp" value={nu.username} onChange={(e) => setNu({ ...nu, username: e.target.value })} required autoComplete="off" /></Field>
+        <Field id="up" label="Password * (8+ chars)"><input id="up" type="password" minLength={8} className="inp" value={nu.password} onChange={(e) => setNu({ ...nu, password: e.target.value })} required autoComplete="new-password" /></Field>
+        <Field id="ue" label="Email (for password reset)"><input id="ue" type="email" className="inp" value={nu.email} onChange={(e) => setNu({ ...nu, email: e.target.value })} autoComplete="off" /></Field>
+        <Field id="ur" label="Role">
+          <select id="ur" className="inp" value={nu.role} onChange={(e) => setNu({ ...nu, role: e.target.value })}>
+            <option value="teacher">Teacher</option>
+            <option value="accountant">Accountant (fees)</option>
+            <option value="admin">Admin</option>
+          </select>
+        </Field>
         {nu.role === 'teacher' && (
-          <fieldset className="sm:col-span-2"><legend className="text-sm font-semibold">Classes this teacher can mark</legend>
-            <div className="mt-1 flex flex-wrap gap-3">{classes.map((c) => (
-              <label key={c.id} className="flex items-center gap-1 text-sm"><input type="checkbox" checked={nu.classIds.includes(c.id)} onChange={() => setNu({ ...nu, classIds: toggle(nu.classIds, c.id) })} />{c.name} {c.section}</label>
-            ))}</div></fieldset>
+          <fieldset className="sm:col-span-2">
+            <legend className="text-sm font-semibold text-ink">Classes this teacher can mark</legend>
+            <div className="mt-2 flex flex-wrap gap-3">
+              {classes.map((c) => (
+                <label key={c.id} className="flex min-h-10 items-center gap-2 rounded-lg border border-[var(--navy-border)] bg-surface-2/60 px-3 py-1.5 text-sm">
+                  <input type="checkbox" checked={nu.classIds.includes(c.id)} onChange={() => setNu({ ...nu, classIds: toggle(nu.classIds, c.id) })} />
+                  {c.name} {c.section}
+                </label>
+              ))}
+            </div>
+          </fieldset>
         )}
-        <button className="btn btn-saf sm:col-span-2 sm:w-fit">Create login</button>
+        <div className="sm:col-span-2"><button className="btn btn-saf">Create login</button></div>
       </form>
 
-      <div className="card flex flex-wrap items-center justify-between gap-2 text-sm">
-        <p>Your data is yours: download everything your school has stored (students, attendance, fees, exams) as one file.</p>
-        <button className="btn btn-alt" onClick={exportAll}>Download all data</button>
-      </div>
-
-      <div className="space-y-3">
-        {users.map((u) => (
-          <div key={u.id} className={`card ${u.active ? '' : 'opacity-60'}`}>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p><span className="font-medium">{u.name}</span> <span className="text-sm text-navy/60">@{u.username} · {u.role}{u.active ? '' : ' · disabled'} · {u.email || 'no email'}</span></p>
-              <div className="flex gap-3 text-sm">
-                <button className="underline" onClick={() => { const e = prompt(`Email for ${u.username} (empty to remove):`, u.email || ''); if (e !== null) patch(u.id, { email: e.trim() }, 'Email saved.') }}>Email</button>
-                <button className="underline" onClick={() => resetPw(u)}>Reset password</button>
-                <button className="underline" onClick={() => patch(u.id, { active: !u.active }, u.active ? 'Login disabled.' : 'Login enabled.')}>{u.active ? 'Disable' : 'Enable'}</button>
+      {!users.length ? (
+        <EmptyState title="No staff logins yet" body="Create a teacher or accountant login above." />
+      ) : (
+        <div className="space-y-3">
+          {users.map((u) => (
+            <div key={u.id} className={`card space-y-3 ${u.active ? '' : 'opacity-65'}`}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-semibold text-ink">{u.name}</span>
+                  <span className="text-sm text-muted">@{u.username}</span>
+                  <Badge tone="brand">{u.role}</Badge>
+                  {!u.active && <Badge tone="danger">Disabled</Badge>}
+                  <span className="text-xs text-muted">{u.email || 'no email'}</span>
+                </div>
+                <div className="flex flex-wrap gap-3 text-sm">
+                  <button type="button" className="font-medium text-navy underline" onClick={() => setModal({ kind: 'email', user: u })}>Email</button>
+                  <button type="button" className="font-medium text-navy underline" onClick={() => setModal({ kind: 'pw', user: u })}>Reset password</button>
+                  <button type="button" className="font-medium text-navy underline" onClick={() => patch(u.id, { active: !u.active }, u.active ? 'Login disabled.' : 'Login enabled.')}>
+                    {u.active ? 'Disable' : 'Enable'}
+                  </button>
+                </div>
               </div>
+              {u.role === 'teacher' && (
+                <div className="flex flex-wrap gap-2 text-sm">
+                  {classes.map((c) => (
+                    <label key={c.id} className="flex items-center gap-1.5 rounded-lg border border-[var(--navy-border)] px-2.5 py-1">
+                      <input type="checkbox" checked={u.class_ids.includes(c.id)} onChange={() => patch(u.id, { classIds: toggle(u.class_ids, c.id) }, 'Classes updated.')} />
+                      {c.name} {c.section}
+                    </label>
+                  ))}
+                  {!classes.length && <span className="text-muted">No classes yet.</span>}
+                </div>
+              )}
             </div>
-            {u.role === 'teacher' && (
-              <div className="mt-2 flex flex-wrap gap-3 text-sm">
-                {classes.map((c) => (
-                  <label key={c.id} className="flex items-center gap-1"><input type="checkbox" checked={u.class_ids.includes(c.id)} onChange={() => patch(u.id, { classIds: toggle(u.class_ids, c.id) }, 'Classes updated.')} />{c.name} {c.section}</label>
-                ))}
-                {!classes.length && <span className="text-navy/60">No classes yet.</span>}
-              </div>
-            )}
-          </div>
-        ))}
-      </div>
+          ))}
+        </div>
+      )}
+
+      <PromptModal
+        open={modal?.kind === 'email'}
+        onClose={() => setModal(null)}
+        title={`Email for ${modal?.user?.username}`}
+        label="Email address"
+        hint="Leave empty to remove."
+        type="email"
+        required={false}
+        defaultValue={modal?.user?.email || ''}
+        onSubmit={(val) => {
+          const u = modal.user
+          setModal(null)
+          patch(u.id, { email: val.trim() }, 'Email saved.')
+        }}
+      />
+
+      <PromptModal
+        open={modal?.kind === 'pw'}
+        onClose={() => setModal(null)}
+        title={`Reset password for ${modal?.user?.username}`}
+        label="New password (8+ characters)"
+        type="password"
+        minLength={8}
+        onSubmit={(val) => {
+          const u = modal.user
+          setModal(null)
+          patch(u.id, { password: val }, 'Password changed.')
+        }}
+      />
     </div>
   )
 }

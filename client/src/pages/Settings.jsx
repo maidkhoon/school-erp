@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { api } from '../api'
 import { useAuth } from '../App'
+import { Alert, Field, PageHeader } from '../components/ui'
 
-// Shrinks any picked image to at most 256px so the stored logo stays small (well under the 100 KB server limit)
 function toLogo(file) {
   return new Promise((resolve, reject) => {
     const img = new Image()
@@ -40,34 +40,56 @@ export default function Settings() {
 
   return (
     <div className="space-y-5">
-      {msg && <p role={msg.err ? 'alert' : 'status'} className={`card text-sm ${msg.err ? 'text-red-700' : 'text-forest'}`}>{msg.text}</p>}
+      <PageHeader title="School profile & branding" subtitle="Customize your school logo, accent color, and contact details for receipts and report cards." />
+      <Alert msg={msg} />
 
-      <section className="card space-y-3" aria-label="Logo">
-        <h2 className="font-serif text-lg text-navy">Logo</h2>
-        <div className="flex items-center gap-4">
-          {s.logo ? <img src={s.logo} alt="Current school logo" className="h-20 w-20 rounded border border-navy/20 object-contain" /> : <p className="text-sm text-navy/60">No logo yet.</p>}
+      <section className="card space-y-4" aria-label="Logo">
+        <h3 className="text-base font-bold text-navy">School logo</h3>
+        <div className="flex flex-wrap items-center gap-4">
+          {s.logo ? (
+            <img src={s.logo} alt="Current school logo" className="h-20 w-20 rounded-xl border border-[var(--navy-border)] bg-white object-contain p-1" />
+          ) : (
+            <div className="flex h-20 w-20 items-center justify-center rounded-xl border border-dashed border-[var(--navy-border)] bg-surface-2 text-xs text-muted">No logo</div>
+          )}
           <div className="space-y-2 text-sm">
-            <label htmlFor="logo" className="text-sm font-semibold">Upload logo (PNG, JPEG or WebP)</label>
-            <input id="logo" type="file" accept="image/png,image/jpeg,image/webp" onChange={pickLogo} className="block" />
-            {s.logo && <button type="button" className="underline" onClick={() => save({ logo: null }, 'Logo removed.')}>Remove logo</button>}
+            <label htmlFor="logo" className="btn btn-alt cursor-pointer">
+              Upload logo (PNG, JPEG, WebP)
+              <input id="logo" type="file" accept="image/png,image/jpeg,image/webp" onChange={pickLogo} className="sr-only" />
+            </label>
+            {s.logo && (
+              <div>
+                <button type="button" className="text-xs font-semibold text-danger underline" onClick={() => save({ logo: null }, 'Logo removed.')}>
+                  Remove logo
+                </button>
+              </div>
+            )}
           </div>
         </div>
-        <p className="text-xs text-navy/60">Shown in the page header, on fee receipts and on report cards.</p>
+        <p className="text-xs text-muted">Shown in the app header, on fee receipts, and on report cards.</p>
       </section>
 
-      <form className="card grid gap-3 sm:grid-cols-2" aria-label="School details" onSubmit={(e) => { e.preventDefault(); save({ brandColor: color, address: address.trim() || null, phone: phone.trim() || null }, 'Saved.') }}>
-        <h2 className="font-serif text-lg text-navy sm:col-span-2">Colour and contact details</h2>
-        <div>
-          <label htmlFor="bc" className="text-sm font-semibold">Main colour (dark colours work best)</label>
-          <div className="mt-1 flex items-center gap-3">
-            <input id="bc" type="color" value={color} onChange={(e) => setColor(e.target.value)} className="h-10 w-16 cursor-pointer" />
-            <span className="text-sm">{color}</span>
-            {s.brandColor && <button type="button" className="text-sm underline" onClick={() => { setColor('#0f2742'); save({ brandColor: null }, 'Colour reset.') }}>Reset</button>}
+      <form
+        className="card grid gap-4 sm:grid-cols-2"
+        aria-label="School details"
+        onSubmit={(e) => { e.preventDefault(); save({ brandColor: color, address: address.trim() || null, phone: phone.trim() || null }, 'Saved.') }}
+      >
+        <h3 className="text-base font-bold text-navy sm:col-span-2">Accent colour &amp; contact details</h3>
+        <Field id="bc" label="Main colour" hint="Dark colours keep text readable and contrast accessible.">
+          <div className="flex items-center gap-3">
+            <input id="bc" type="color" value={color} onChange={(e) => setColor(e.target.value)} className="h-11 w-16 cursor-pointer rounded-lg border border-[var(--navy-border)] bg-white p-1" />
+            <span className="font-mono text-sm text-ink">{color}</span>
+            {s.brandColor && (
+              <button type="button" className="text-sm font-medium text-navy underline" onClick={() => { setColor('#0f2742'); save({ brandColor: null }, 'Colour reset.') }}>
+                Reset
+              </button>
+            )}
           </div>
-        </div>
-        <div><label htmlFor="ph" className="text-sm font-semibold">Phone</label><input id="ph" className="inp mt-1" value={phone} onChange={(e) => setPhone(e.target.value)} maxLength={40} /></div>
-        <div className="sm:col-span-2"><label htmlFor="ad" className="text-sm font-semibold">Address (printed on receipts and report cards)</label><input id="ad" className="inp mt-1" value={address} onChange={(e) => setAddress(e.target.value)} maxLength={200} /></div>
-        <button className="btn btn-saf sm:col-span-2 sm:w-fit">Save</button>
+        </Field>
+        <Field id="ph" label="Phone"><input id="ph" className="inp" value={phone} onChange={(e) => setPhone(e.target.value)} maxLength={40} /></Field>
+        <Field id="ad" label="Address (printed on receipts and report cards)" className="sm:col-span-2">
+          <input id="ad" className="inp" value={address} onChange={(e) => setAddress(e.target.value)} maxLength={200} />
+        </Field>
+        <div className="sm:col-span-2"><button className="btn btn-saf">Save changes</button></div>
       </form>
     </div>
   )

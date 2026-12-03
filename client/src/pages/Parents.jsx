@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
+import { Alert, Badge, EmptyState, Field, PageHeader, PromptModal } from '../components/ui'
 
 const label = (s) => `${s.name} (${s.admission_no}${s.class_name ? `, ${s.class_name} ${s.section || ''}` : ''})`
 
@@ -14,63 +15,108 @@ function Picker({ list, set, id }) {
   }, [search])
   return (
     <div className="sm:col-span-2">
-      <label htmlFor={id} className="text-sm font-semibold">Find student (name or admission no.) *</label>
-      <input id={id} className="inp mt-1" value={search} onChange={(e) => setSearch(e.target.value)} autoComplete="off" />
-      {found.length > 0 && <ul className="mt-1 rounded-xl border border-navy/20 bg-white">{found.map((s) => (
-        <li key={s.id}><button type="button" className="w-full px-3 py-1.5 text-left text-sm hover:bg-navy/10" onClick={() => { if (!list.some((x) => x.id === s.id)) set([...list, s]); setSearch('') }}>{label(s)}</button></li>
-      ))}</ul>}
-      <div className="mt-2 flex flex-wrap gap-2">{list.map((s) => (
-        <span key={s.id} className="rounded-full bg-navy/10 px-3 py-1 text-sm">{s.class_name ? label(s) : s.name} <button type="button" aria-label={`Remove ${s.name}`} className="ml-1 font-bold" onClick={() => set(list.filter((x) => x.id !== s.id))}>×</button></span>
-      ))}</div>
+      <Field id={id} label="Find student (name or admission no.) *">
+        <input id={id} className="inp" value={search} onChange={(e) => setSearch(e.target.value)} autoComplete="off" placeholder="Type at least 2 characters…" />
+      </Field>
+      {found.length > 0 && (
+        <ul className="mt-1.5 divide-y divide-[var(--navy-border)] rounded-xl border border-[var(--navy-border)] bg-white shadow-sm">
+          {found.map((s) => (
+            <li key={s.id}>
+              <button
+                type="button"
+                className="w-full px-3.5 py-2.5 text-left text-sm hover:bg-[var(--navy-soft)]"
+                onClick={() => { if (!list.some((x) => x.id === s.id)) set([...list, s]); setSearch('') }}
+              >
+                {label(s)}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="mt-2 flex flex-wrap gap-2">
+        {list.map((s) => (
+          <span key={s.id} className="inline-flex items-center gap-1.5 rounded-full bg-[var(--navy-soft)] px-3 py-1 text-sm font-medium text-navy">
+            {s.class_name ? label(s) : s.name}
+            <button type="button" aria-label={`Remove ${s.name}`} className="ml-1 font-bold hover:text-danger" onClick={() => set(list.filter((x) => x.id !== s.id))}>×</button>
+          </span>
+        ))}
+      </div>
     </div>
   )
 }
 
-// Admin: one login per student. Students only get the private chat with their teachers and a parent.
 function StudentLogins() {
-  const [list, setList] = useState([]), [msg, setMsg] = useState(null), [form, setForm] = useState({ username: '', password: '' }), [picked, setPicked] = useState([])
+  const [list, setList] = useState([])
+  const [msg, setMsg] = useState(null)
+  const [form, setForm] = useState({ username: '', password: '' })
+  const [picked, setPicked] = useState([])
+  const [pwUser, setPwUser] = useState(null)
+
   const load = useCallback(() => api('/parents/student-logins').then(setList), [])
   useEffect(() => { load() }, [load])
+
   async function create(e) {
     e.preventDefault()
     try {
       await api('/parents/student-logins', { method: 'POST', body: { ...form, studentId: picked[0].id } })
-      setForm({ username: '', password: '' }); setPicked([]); setMsg({ text: 'Student login created. Give them the school code, username and password.' }); load()
+      setForm({ username: '', password: '' }); setPicked([]); setMsg({ text: 'Student login created. Share the school code, username, and password.' }); load()
     } catch (x) { setMsg({ err: true, text: x.message }) }
   }
   async function patch(id, body, ok) {
     try { await api(`/auth/users/${id}`, { method: 'PUT', body }); setMsg({ text: ok }); load() } catch (x) { setMsg({ err: true, text: x.message }) }
   }
+
   return (
-    <div className="space-y-3">
-      {msg && <p role={msg.err ? 'alert' : 'status'} className={`card text-sm ${msg.err ? 'text-red-700' : 'text-forest'}`}>{msg.text}</p>}
-      <form onSubmit={create} className="card grid gap-3 sm:grid-cols-2" aria-label="Create student login">
-        <h2 className="font-serif text-lg text-navy sm:col-span-2">Create a student login (for private chat)</h2>
+    <section className="space-y-4 pt-2" aria-labelledby="sl-h">
+      <h3 id="sl-h" className="text-lg font-bold text-navy">Student logins (for private chat &amp; progress)</h3>
+      <Alert msg={msg} />
+      <form onSubmit={create} className="card grid gap-4 sm:grid-cols-2" aria-label="Create student login">
         <Picker id="sl" list={picked} set={(l) => setPicked(l.slice(-1))} />
-        <div><label htmlFor="su" className="text-sm font-semibold">Username *</label><input id="su" className="inp mt-1" value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} required autoComplete="off" /></div>
-        <div><label htmlFor="sp" className="text-sm font-semibold">Password * (8+ chars)</label><input id="sp" type="password" minLength={8} className="inp mt-1" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required autoComplete="new-password" /></div>
-        <button className="btn btn-saf sm:col-span-2 sm:w-fit" disabled={!picked.length}>Create student login</button>
+        <Field id="su" label="Username *"><input id="su" className="inp" value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} required autoComplete="off" /></Field>
+        <Field id="sp" label="Password * (8+ chars)"><input id="sp" type="password" minLength={8} className="inp" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required autoComplete="new-password" /></Field>
+        <div className="sm:col-span-2"><button className="btn btn-saf" disabled={!picked.length}>Create student login</button></div>
       </form>
+
       {list.map((s) => (
-        <div key={s.id} className={`card flex flex-wrap items-center justify-between gap-2 ${s.active ? '' : 'opacity-60'}`}>
-          <p><span className="font-medium">{s.student_name}</span> <span className="text-sm text-navy/60">({s.admission_no}) @{s.username}{s.active ? '' : ' · disabled'}</span></p>
+        <div key={s.id} className={`card flex flex-wrap items-center justify-between gap-3 ${s.active ? '' : 'opacity-65'}`}>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-semibold text-ink">{s.student_name}</span>
+            <span className="text-sm text-muted">({s.admission_no}) @{s.username}</span>
+            {!s.active && <Badge tone="danger">Disabled</Badge>}
+          </div>
           <div className="flex gap-3 text-sm">
-            <button className="underline" onClick={() => { const pw = prompt(`New password for ${s.username} (8+ characters):`); if (pw) patch(s.id, { password: pw }, 'Password changed.') }}>Reset password</button>
-            <button className="underline" onClick={() => patch(s.id, { active: !s.active }, s.active ? 'Login disabled.' : 'Login enabled.')}>{s.active ? 'Disable' : 'Enable'}</button>
+            <button type="button" className="font-medium text-navy underline" onClick={() => setPwUser(s)}>Reset password</button>
+            <button type="button" className="font-medium text-navy underline" onClick={() => patch(s.id, { active: !s.active }, s.active ? 'Login disabled.' : 'Login enabled.')}>
+              {s.active ? 'Disable' : 'Enable'}
+            </button>
           </div>
         </div>
       ))}
-    </div>
+
+      <PromptModal
+        open={!!pwUser}
+        onClose={() => setPwUser(null)}
+        title={`Reset password for ${pwUser?.username}`}
+        label="New password (8+ characters)"
+        type="password"
+        minLength={8}
+        onSubmit={(pw) => {
+          const u = pwUser
+          setPwUser(null)
+          patch(u.id, { password: pw }, 'Password changed.')
+        }}
+      />
+    </section>
   )
 }
 
-// Admin: create parent logins (no OTP) and link them to students.
 export default function Parents() {
   const [parents, setParents] = useState([])
   const [msg, setMsg] = useState(null)
   const [form, setForm] = useState({ name: '', username: '', password: '' })
   const [picked, setPicked] = useState([])
-  const [relink, setRelink] = useState(null) // { id, picked }
+  const [relink, setRelink] = useState(null)
+  const [pwUser, setPwUser] = useState(null)
 
   const load = useCallback(() => api('/parents').then(setParents), [])
   useEffect(() => { load() }, [load])
@@ -80,7 +126,7 @@ export default function Parents() {
     try {
       await api('/parents', { method: 'POST', body: { ...form, studentIds: picked.map((s) => s.id) } })
       setForm({ name: '', username: '', password: '' }); setPicked([])
-      setMsg({ text: 'Parent login created. Give them the school code, username and password.' }); load()
+      setMsg({ text: 'Parent login created. Share the school code, username, and password.' }); load()
     } catch (x) { setMsg({ err: true, text: x.message }) }
   }
   async function saveRelink() {
@@ -94,39 +140,65 @@ export default function Parents() {
   }
 
   return (
-    <div className="space-y-5">
-      {msg && <p role={msg.err ? 'alert' : 'status'} className={`card text-sm ${msg.err ? 'text-red-700' : 'text-forest'}`}>{msg.text}</p>}
-      <form onSubmit={create} className="card grid gap-3 sm:grid-cols-2" aria-label="Create parent login">
-        <h2 className="font-serif text-lg text-navy sm:col-span-2">Create a parent login</h2>
-        <div><label htmlFor="pn" className="text-sm font-semibold">Parent name *</label><input id="pn" className="inp mt-1" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required /></div>
-        <div><label htmlFor="pu" className="text-sm font-semibold">Username *</label><input id="pu" className="inp mt-1" value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} required autoComplete="off" /></div>
-        <div><label htmlFor="pp" className="text-sm font-semibold">Password * (8+ chars)</label><input id="pp" type="password" minLength={8} className="inp mt-1" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required autoComplete="new-password" /></div>
+    <div className="space-y-6">
+      <PageHeader title="Parent & student logins" subtitle="Create parent portal logins, link children, and manage student chat logins." />
+      <Alert msg={msg} />
+
+      <form onSubmit={create} className="card grid gap-4 sm:grid-cols-2" aria-label="Create parent login">
+        <h3 className="text-lg font-bold text-navy sm:col-span-2">Create a parent login</h3>
+        <Field id="pn" label="Parent name *"><input id="pn" className="inp" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required /></Field>
+        <Field id="pu" label="Username *"><input id="pu" className="inp" value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} required autoComplete="off" /></Field>
+        <Field id="pp" label="Password * (8+ chars)"><input id="pp" type="password" minLength={8} className="inp" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required autoComplete="new-password" /></Field>
         <Picker id="ps" list={picked} set={setPicked} />
-        <button className="btn btn-saf sm:col-span-2 sm:w-fit" disabled={!picked.length}>Create parent login</button>
+        <div className="sm:col-span-2"><button className="btn btn-saf" disabled={!picked.length}>Create parent login</button></div>
       </form>
 
       <div className="space-y-3">
         {parents.map((p) => (
-          <div key={p.id} className={`card ${p.active ? '' : 'opacity-60'}`}>
+          <div key={p.id} className={`card space-y-2 ${p.active ? '' : 'opacity-65'}`}>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p><span className="font-medium">{p.name}</span> <span className="text-sm text-navy/60">@{p.username}{p.active ? '' : ' · disabled'}</span></p>
-              <div className="flex gap-3 text-sm">
-                <button className="underline" onClick={() => { const pw = prompt(`New password for ${p.username} (8+ characters):`); if (pw) patch(p.id, { password: pw }, 'Password changed.') }}>Reset password</button>
-                <button className="underline" onClick={() => patch(p.id, { active: !p.active }, p.active ? 'Login disabled.' : 'Login enabled.')}>{p.active ? 'Disable' : 'Enable'}</button>
-                <button className="underline" onClick={() => setRelink({ id: p.id, picked: p.students })}>Change students</button>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-semibold text-ink">{p.name}</span>
+                <span className="text-sm text-muted">@{p.username}</span>
+                {!p.active && <Badge tone="danger">Disabled</Badge>}
+              </div>
+              <div className="flex flex-wrap gap-3 text-sm">
+                <button type="button" className="font-medium text-navy underline" onClick={() => setPwUser(p)}>Reset password</button>
+                <button type="button" className="font-medium text-navy underline" onClick={() => patch(p.id, { active: !p.active }, p.active ? 'Login disabled.' : 'Login enabled.')}>
+                  {p.active ? 'Disable' : 'Enable'}
+                </button>
+                <button type="button" className="font-medium text-navy underline" onClick={() => setRelink({ id: p.id, picked: p.students })}>Change students</button>
               </div>
             </div>
-            <p className="mt-1 text-sm">Children: {p.students.map((s) => s.name).join(', ') || 'none'}</p>
+            <p className="text-sm text-muted">Children: <strong className="font-medium text-ink">{p.students.map((s) => s.name).join(', ') || 'none'}</strong></p>
             {relink?.id === p.id && (
-              <div className="mt-3 grid gap-3 rounded-xl border border-navy/20 p-3">
+              <div className="mt-3 grid gap-3 rounded-xl border border-[var(--navy-border)] bg-surface-2/50 p-3.5">
                 <Picker id={`pr${p.id}`} list={relink.picked} set={(l) => setRelink({ ...relink, picked: l })} />
-                <div className="flex gap-2"><button className="btn btn-saf" disabled={!relink.picked.length} onClick={saveRelink}>Save</button><button className="btn btn-alt" onClick={() => setRelink(null)}>Cancel</button></div>
+                <div className="flex gap-2">
+                  <button type="button" className="btn btn-saf" disabled={!relink.picked.length} onClick={saveRelink}>Save</button>
+                  <button type="button" className="btn btn-alt" onClick={() => setRelink(null)}>Cancel</button>
+                </div>
               </div>
             )}
           </div>
         ))}
-        {!parents.length && <p className="card text-sm text-navy/70">No parent logins yet.</p>}
+        {!parents.length && <EmptyState title="No parent logins yet" body="Create a parent login above and link one or more students." />}
       </div>
+
+      <PromptModal
+        open={!!pwUser}
+        onClose={() => setPwUser(null)}
+        title={`Reset password for ${pwUser?.username}`}
+        label="New password (8+ characters)"
+        type="password"
+        minLength={8}
+        onSubmit={(pw) => {
+          const u = pwUser
+          setPwUser(null)
+          patch(u.id, { password: pw }, 'Password changed.')
+        }}
+      />
+
       <StudentLogins />
     </div>
   )

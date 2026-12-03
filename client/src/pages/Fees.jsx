@@ -1,13 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, downloadCsv, todayIST, waLink } from '../api'
+import { Alert, Badge, EmptyState, Field, PageHeader, PromptModal, StatCard, Tabs } from '../components/ui'
 
 const inr = (n) => `₹${Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`
 const TABS = [['collect', 'Collect fee'], ['dues', 'Dues'], ['setup', 'Fee setup'], ['report', 'Collection report']]
-
-function Notice({ msg }) {
-  return msg ? <p role={msg.err ? 'alert' : 'status'} className={`card text-sm ${msg.err ? 'text-red-700' : 'text-forest'}`}>{msg.text}</p> : null
-}
 
 function Collect() {
   const [term, setTerm] = useState('')
@@ -16,6 +13,7 @@ function Collect() {
   const [msg, setMsg] = useState(null)
   const [pay, setPay] = useState({ amount: '', mode: 'cash', paidOn: todayIST(), note: '' })
   const [chg, setChg] = useState({ label: '', amount: '' })
+  const [voidTarget, setVoidTarget] = useState(null)
 
   useEffect(() => {
     if (term.trim().length < 2) { setFound([]); return }
@@ -45,25 +43,34 @@ function Collect() {
       setChg({ label: '', amount: '' }); setMsg({ text: 'Charge added.' }); open(led.student.id)
     } catch (x) { setMsg({ err: true, text: x.message }) }
   }
-  async function voidPay(p) {
-    const reason = prompt(`Void receipt #${p.receipt_no}? Enter the reason:`)
-    if (!reason?.trim()) return
-    try { await api(`/fees/payments/${p.id}/void`, { method: 'POST', body: { reason } }); setMsg({ text: 'Receipt voided.' }); open(led.student.id) }
-    catch (x) { setMsg({ err: true, text: x.message }) }
+  async function confirmVoid(reason) {
+    if (!voidTarget || !reason.trim()) return
+    const p = voidTarget
+    setVoidTarget(null)
+    try {
+      await api(`/fees/payments/${p.id}/void`, { method: 'POST', body: { reason } })
+      setMsg({ text: `Receipt #${p.receipt_no} voided.` })
+      open(led.student.id)
+    } catch (x) { setMsg({ err: true, text: x.message }) }
   }
 
   return (
     <div className="space-y-4">
-      <Notice msg={msg} />
+      <Alert msg={msg} />
+
       <div className="card">
-        <label htmlFor="fs" className="text-sm font-semibold">Find student (name or admission no.)</label>
-        <input id="fs" className="inp mt-1" value={term} onChange={(e) => setTerm(e.target.value)} autoComplete="off" />
+        <Field id="fs" label="Find student (name or admission no.)">
+          <input id="fs" className="inp" value={term} onChange={(e) => setTerm(e.target.value)} autoComplete="off" placeholder="Type at least 2 characters…" />
+        </Field>
         {found.length > 0 && (
-          <ul className="mt-2 divide-y divide-navy/10 rounded-xl border border-navy/20">
+          <ul className="mt-2 divide-y divide-[var(--navy-border)] rounded-xl border border-[var(--navy-border)] bg-white">
             {found.map((s) => (
-              <li key={s.id}><button type="button" className="w-full px-3 py-2 text-left text-sm hover:bg-navy/5" onClick={() => open(s.id)}>
-                <span className="font-medium">{s.name}</span> <span className="text-navy/60">· {s.admission_no} · {s.class_name} {s.section}</span>
-              </button></li>
+              <li key={s.id}>
+                <button type="button" className="w-full px-3.5 py-2.5 text-left text-sm hover:bg-[var(--navy-soft)]" onClick={() => open(s.id)}>
+                  <span className="font-semibold text-ink">{s.name}</span>{' '}
+                  <span className="text-muted">· {s.admission_no} · {s.class_name} {s.section}</span>
+                </button>
+              </li>
             ))}
           </ul>
         )}
@@ -72,52 +79,94 @@ function Collect() {
       {led && (
         <>
           <div className="card flex flex-wrap items-center justify-between gap-3">
-            <p><span className="font-serif text-lg text-navy">{led.student.name}</span> <span className="text-sm text-navy/60">{led.student.admission_no} · {led.student.class_name} {led.student.section}</span></p>
-            <p className="text-lg"><span className="text-sm text-navy/60">{led.balance < 0 ? 'Advance' : 'Due'}: </span><strong className={led.balance > 0 ? 'text-red-700' : 'text-forest'}>{inr(Math.abs(led.balance))}</strong></p>
+            <div>
+              <p className="text-lg font-bold text-navy">{led.student.name}</p>
+              <p className="text-xs text-muted">{led.student.admission_no} · {led.student.class_name} {led.student.section}</p>
+            </div>
+            <div className="text-right">
+              <p className="text-xs font-semibold uppercase tracking-wider text-muted">{led.balance < 0 ? 'Advance' : 'Balance due'}</p>
+              <p className={`text-xl font-bold ${led.balance > 0 ? 'text-danger' : 'text-forest'}`}>{inr(Math.abs(led.balance))}</p>
+            </div>
           </div>
 
-          <form onSubmit={takePayment} className="card flex flex-wrap items-end gap-3" aria-label="Take payment">
-            <div><label htmlFor="pa" className="text-sm font-semibold">Amount (₹)</label><input id="pa" type="number" min="0.01" step="0.01" className="inp mt-1 w-32" value={pay.amount} onChange={(e) => setPay({ ...pay, amount: e.target.value })} required /></div>
-            <div><label htmlFor="pm" className="text-sm font-semibold">Mode</label>
-              <select id="pm" className="inp mt-1" value={pay.mode} onChange={(e) => setPay({ ...pay, mode: e.target.value })}>{['cash', 'upi', 'cheque', 'bank', 'online'].map((m) => <option key={m}>{m}</option>)}</select></div>
-            <div><label htmlFor="pd" className="text-sm font-semibold">Date</label><input id="pd" type="date" className="inp mt-1" max={todayIST()} value={pay.paidOn} onChange={(e) => setPay({ ...pay, paidOn: e.target.value })} required /></div>
-            <div className="grow"><label htmlFor="pn" className="text-sm font-semibold">Note</label><input id="pn" className="inp mt-1" value={pay.note} onChange={(e) => setPay({ ...pay, note: e.target.value })} placeholder="cheque no., UPI ref…" /></div>
-            <button className="btn btn-saf">Save receipt</button>
+          <form onSubmit={takePayment} className="card grid gap-3 sm:grid-cols-2 lg:grid-cols-5 lg:items-end" aria-label="Take payment">
+            <Field id="pa" label="Amount (₹)"><input id="pa" type="number" min="0.01" step="0.01" className="inp" value={pay.amount} onChange={(e) => setPay({ ...pay, amount: e.target.value })} required /></Field>
+            <Field id="pm" label="Mode">
+              <select id="pm" className="inp" value={pay.mode} onChange={(e) => setPay({ ...pay, mode: e.target.value })}>
+                {['cash', 'upi', 'cheque', 'bank', 'online'].map((m) => <option key={m}>{m}</option>)}
+              </select>
+            </Field>
+            <Field id="pd" label="Date"><input id="pd" type="date" className="inp" max={todayIST()} value={pay.paidOn} onChange={(e) => setPay({ ...pay, paidOn: e.target.value })} required /></Field>
+            <Field id="pn" label="Note"><input id="pn" className="inp" value={pay.note} onChange={(e) => setPay({ ...pay, note: e.target.value })} placeholder="cheque no., UPI ref…" /></Field>
+            <button className="btn btn-saf w-full">Save receipt</button>
           </form>
 
-          <div className="card overflow-x-auto">
-            <h3 className="font-serif text-lg text-navy">Receipts</h3>
+          <div className="card overflow-x-auto p-0">
+            <h3 className="px-4 pt-4 text-base font-bold text-navy">Receipts</h3>
             <table className="mt-2 w-full text-sm">
               <thead><tr><th>No.</th><th>Date</th><th>Amount</th><th>Mode</th><th>Note</th><th><span className="sr-only">Actions</span></th></tr></thead>
               <tbody>
                 {led.payments.map((p) => (
-                  <tr key={p.id} className={p.voided_at ? 'text-navy/40 line-through' : ''}>
-                    <td>#{p.receipt_no}</td><td>{p.paid_on}</td><td>{inr(p.amount)}</td><td>{p.mode}</td><td>{p.voided_at ? `VOID: ${p.void_reason}` : p.note}</td>
-                    <td className="whitespace-nowrap">{!p.voided_at && <><Link to={`/receipt/${p.id}`} className="mr-3 underline" target="_blank">Print</Link><button className="text-red-700 underline" onClick={() => voidPay(p)}>Void</button></>}</td>
+                  <tr key={p.id} className={p.voided_at ? 'text-muted line-through' : ''}>
+                    <td className="font-medium">#{p.receipt_no}</td>
+                    <td>{p.paid_on}</td>
+                    <td className="font-semibold">{inr(p.amount)}</td>
+                    <td className="uppercase text-xs">{p.mode}</td>
+                    <td className="text-muted">{p.voided_at ? `VOID: ${p.void_reason}` : p.note}</td>
+                    <td className="whitespace-nowrap text-right">
+                      {!p.voided_at && (
+                        <>
+                          <Link to={`/receipt/${p.id}`} className="mr-3 font-medium text-navy underline" target="_blank">Print</Link>
+                          <button type="button" className="font-medium text-danger underline" onClick={() => setVoidTarget(p)}>Void</button>
+                        </>
+                      )}
+                    </td>
                   </tr>
                 ))}
-                {!led.payments.length && <tr><td colSpan="6" className="text-navy/60">No payments yet.</td></tr>}
+                {!led.payments.length && <tr><td colSpan="6" className="py-5 text-center text-muted">No payments yet.</td></tr>}
               </tbody>
             </table>
           </div>
 
-          <div className="card overflow-x-auto">
-            <h3 className="font-serif text-lg text-navy">Charges</h3>
-            <table className="mt-2 w-full text-sm">
-              <thead><tr><th>Charge</th><th>Due date</th><th>Amount</th></tr></thead>
-              <tbody>
-                {led.charges.map((c) => <tr key={c.id}><td>{c.label}</td><td>{c.due_date || ''}</td><td className={c.amount < 0 ? 'text-forest' : ''}>{inr(c.amount)}</td></tr>)}
-                {!led.charges.length && <tr><td colSpan="3" className="text-navy/60">No charges yet. Set up fees and generate charges first.</td></tr>}
-              </tbody>
-            </table>
-            <form onSubmit={addCharge} className="mt-3 flex flex-wrap items-end gap-3" aria-label="Add one-off charge">
-              <div><label htmlFor="cl" className="text-sm font-semibold">One-off charge or concession</label><input id="cl" className="inp mt-1" value={chg.label} onChange={(e) => setChg({ ...chg, label: e.target.value })} placeholder="e.g. Exam fee / Sibling concession" required /></div>
-              <div><label htmlFor="ca" className="text-sm font-semibold">Amount (− for concession)</label><input id="ca" type="number" step="0.01" className="inp mt-1 w-36" value={chg.amount} onChange={(e) => setChg({ ...chg, amount: e.target.value })} required /></div>
+          <div className="card space-y-3">
+            <h3 className="text-base font-bold text-navy">Charges &amp; concessions</h3>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead><tr><th>Charge</th><th>Due date</th><th className="text-right">Amount</th></tr></thead>
+                <tbody>
+                  {led.charges.map((c) => (
+                    <tr key={c.id}>
+                      <td>{c.label}</td>
+                      <td className="text-muted">{c.due_date || ''}</td>
+                      <td className={`text-right font-medium ${c.amount < 0 ? 'text-forest' : ''}`}>{inr(c.amount)}</td>
+                    </tr>
+                  ))}
+                  {!led.charges.length && <tr><td colSpan="3" className="py-5 text-center text-muted">No charges yet. Set up fees and generate charges first.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+            <form onSubmit={addCharge} className="flex flex-wrap items-end gap-3 border-t border-[var(--navy-border)] pt-3" aria-label="Add one-off charge">
+              <Field id="cl" label="One-off charge or concession" className="min-w-48 flex-1">
+                <input id="cl" className="inp" value={chg.label} onChange={(e) => setChg({ ...chg, label: e.target.value })} placeholder="e.g. Exam fee / Sibling concession" required />
+              </Field>
+              <Field id="ca" label="Amount (− for concession)" className="w-40">
+                <input id="ca" type="number" step="0.01" className="inp" value={chg.amount} onChange={(e) => setChg({ ...chg, amount: e.target.value })} required />
+              </Field>
               <button className="btn btn-alt">Add</button>
             </form>
           </div>
         </>
       )}
+
+      <PromptModal
+        open={!!voidTarget}
+        onClose={() => setVoidTarget(null)}
+        title={`Void receipt #${voidTarget?.receipt_no}`}
+        label="Reason for voiding *"
+        placeholder="e.g. Wrong amount entered"
+        submitLabel="Void receipt"
+        onSubmit={confirmVoid}
+      />
     </div>
   )
 }
@@ -129,26 +178,57 @@ function Dues() {
   useEffect(() => { api('/fees/classes').then(setClasses) }, [])
   useEffect(() => { api(`/fees/dues${classId ? `?classId=${classId}` : ''}`).then(setData) }, [classId])
   const note = (s) => `Namaste ${s.guardian_name || ''}, ${s.name} ki school fees ${inr(s.balance)} baaki hai. Kripya jama karwayein.`
+
   return (
     <div className="space-y-4">
       <div className="card flex flex-wrap items-end justify-between gap-3">
-        <div><label htmlFor="dc" className="text-sm font-semibold">Class</label>
-          <select id="dc" className="inp mt-1" value={classId} onChange={(e) => setClassId(e.target.value)}><option value="">All classes</option>{classes.map((c) => <option key={c.id} value={c.id}>{c.name} {c.section}</option>)}</select></div>
-        <p>Total due: <strong className="text-red-700">{inr(data.total)}</strong> · {data.students.length} students</p>
-        <button className="btn btn-alt" disabled={!data.students.length} onClick={() => downloadCsv('fee-dues.csv', [['Adm no', 'Name', 'Class', 'Guardian', 'Phone', 'Due'], ...data.students.map((s) => [s.admission_no, s.name, `${s.class_name || ''} ${s.section || ''}`, s.guardian_name, s.guardian_phone, s.balance])])}>Download CSV</button>
+        <Field id="dc" label="Class" className="min-w-44">
+          <select id="dc" className="inp" value={classId} onChange={(e) => setClassId(e.target.value)}>
+            <option value="">All classes</option>
+            {classes.map((c) => <option key={c.id} value={c.id}>{c.name} {c.section}</option>)}
+          </select>
+        </Field>
+        <div className="flex flex-wrap items-center gap-3">
+          <Badge tone="danger">Total due: {inr(data.total)} · {data.students.length} students</Badge>
+          <button
+            type="button"
+            className="btn btn-alt"
+            disabled={!data.students.length}
+            onClick={() => downloadCsv(
+              'fee-dues.csv',
+              [['Adm no', 'Name', 'Class', 'Guardian', 'Phone', 'Due'], ...data.students.map((s) => [s.admission_no, s.name, `${s.class_name || ''} ${s.section || ''}`, s.guardian_name, s.guardian_phone, s.balance])],
+            )}
+          >
+            Download CSV
+          </button>
+        </div>
       </div>
-      <div className="card overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead><tr><th>Student</th><th>Class</th><th>Guardian</th><th>Due</th><th><span className="sr-only">Remind</span></th></tr></thead>
-          <tbody>
-            {data.students.map((s) => { const href = waLink(s.guardian_phone, note(s)); return (
-              <tr key={s.id}><td className="font-medium">{s.name} <span className="text-navy/60">{s.admission_no}</span></td><td>{s.class_name} {s.section}</td><td>{s.guardian_name} {s.guardian_phone}</td>
-                <td className="font-semibold text-red-700">{inr(s.balance)}</td>
-                <td>{href ? <a className="underline" href={href} target="_blank" rel="noreferrer">WhatsApp reminder</a> : <span className="text-navy/40">no phone</span>}</td></tr>) })}
-            {!data.students.length && <tr><td colSpan="5" className="text-navy/60">No dues.</td></tr>}
-          </tbody>
-        </table>
-      </div>
+
+      {!data.students.length ? (
+        <EmptyState title="No pending dues" body="All students in this selection are up to date." />
+      ) : (
+        <div className="card overflow-x-auto p-0">
+          <table className="w-full text-sm">
+            <thead><tr><th>Student</th><th>Class</th><th>Guardian</th><th>Due</th><th><span className="sr-only">Remind</span></th></tr></thead>
+            <tbody>
+              {data.students.map((s) => {
+                const href = waLink(s.guardian_phone, note(s))
+                return (
+                  <tr key={s.id}>
+                    <td className="font-semibold text-ink">{s.name} <span className="font-normal text-muted">· {s.admission_no}</span></td>
+                    <td>{s.class_name} {s.section}</td>
+                    <td className="text-muted">{s.guardian_name} {s.guardian_phone}</td>
+                    <td className="font-bold text-danger">{inr(s.balance)}</td>
+                    <td className="text-right">
+                      {href ? <a className="font-medium text-navy underline" href={href} target="_blank" rel="noreferrer">WhatsApp reminder</a> : <span className="text-muted">No phone</span>}
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   )
 }
@@ -170,30 +250,46 @@ function Setup() {
 
   return (
     <div className="space-y-5">
-      <Notice msg={msg} />
+      <Alert msg={msg} />
       <form className="card flex flex-wrap items-end gap-3" aria-label="Add fee head" onSubmit={(e) => { e.preventDefault(); run(async () => { await api('/fees/heads', { method: 'POST', body: { name } }); setName(''); loadHeads() }, 'Fee head added.') }}>
-        <div><label htmlFor="hn" className="text-sm font-semibold">New fee head</label><input id="hn" className="inp mt-1" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Tuition, Bus, Exam" required /></div>
+        <Field id="hn" label="New fee head" className="min-w-48 flex-1">
+          <input id="hn" className="inp" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Tuition, Bus, Exam" required />
+        </Field>
         <button className="btn">Add head</button>
-        <p className="w-full text-sm text-navy/70">{heads.length ? `Heads: ${heads.map((h) => h.name).join(', ')}` : 'No fee heads yet.'}</p>
+        <p className="w-full text-xs text-muted">{heads.length ? `Active heads: ${heads.map((h) => h.name).join(', ')}` : 'No fee heads yet.'}</p>
       </form>
 
-      <div className="card space-y-3">
-        <h3 className="font-serif text-lg text-navy">Fee structure (amount per class)</h3>
-        <div><label htmlFor="sc" className="text-sm font-semibold">Class</label>
-          <select id="sc" className="inp mt-1" value={classId} onChange={(e) => setClassId(e.target.value)}>{classes.map((c) => <option key={c.id} value={c.id}>{c.name} {c.section}</option>)}</select></div>
+      <div className="card space-y-4">
+        <h3 className="text-base font-bold text-navy">Fee structure (amount per class)</h3>
+        <Field id="sc" label="Class" className="max-w-xs">
+          <select id="sc" className="inp" value={classId} onChange={(e) => setClassId(e.target.value)}>
+            {classes.map((c) => <option key={c.id} value={c.id}>{c.name} {c.section}</option>)}
+          </select>
+        </Field>
         <div className="grid gap-3 sm:grid-cols-3">
           {heads.filter((h) => h.active).map((h) => (
-            <div key={h.id}><label htmlFor={`h${h.id}`} className="text-sm font-semibold">{h.name} (₹)</label>
-              <input id={`h${h.id}`} type="number" min="0" step="0.01" className="inp mt-1" value={amounts[h.id] ?? ''} onChange={(e) => setAmounts({ ...amounts, [h.id]: e.target.value })} placeholder="not charged" /></div>
+            <Field key={h.id} id={`h${h.id}`} label={`${h.name} (₹)`}>
+              <input id={`h${h.id}`} type="number" min="0" step="0.01" className="inp" value={amounts[h.id] ?? ''} onChange={(e) => setAmounts({ ...amounts, [h.id]: e.target.value })} placeholder="not charged" />
+            </Field>
           ))}
         </div>
-        <button className="btn btn-saf" disabled={!classId || !heads.length} onClick={() => run(() => api('/fees/structure', { method: 'PUT', body: { classId: Number(classId), items: Object.entries(amounts).filter(([, v]) => v !== '').map(([headId, amount]) => ({ headId: Number(headId), amount })) } }), 'Structure saved.')}>Save structure</button>
+        <button
+          type="button"
+          className="btn btn-saf"
+          disabled={!classId || !heads.length}
+          onClick={() => run(() => api('/fees/structure', { method: 'PUT', body: { classId: Number(classId), items: Object.entries(amounts).filter(([, v]) => v !== '').map(([headId, amount]) => ({ headId: Number(headId), amount })) } }), 'Structure saved.')}
+        >
+          Save structure
+        </button>
       </div>
 
       <form className="card flex flex-wrap items-end gap-3" aria-label="Generate charges" onSubmit={(e) => { e.preventDefault(); run(() => api('/fees/charges/generate', { method: 'POST', body: { classId: Number(classId), period: gen.period, dueDate: gen.dueDate || undefined } }), (r) => `${r.created} charges created${r.created ? '' : ' (already generated for this period)'}.`) }}>
-        <div className="w-full"><h3 className="font-serif text-lg text-navy">Generate charges for the selected class</h3><p className="text-sm text-navy/70">Creates one charge per fee head for every active student. Running it again for the same period never double-charges.</p></div>
-        <div><label htmlFor="gp" className="text-sm font-semibold">Period</label><input id="gp" className="inp mt-1 w-36" value={gen.period} onChange={(e) => setGen({ ...gen, period: e.target.value })} maxLength={20} placeholder="2026-04" required /></div>
-        <div><label htmlFor="gd" className="text-sm font-semibold">Due date</label><input id="gd" type="date" className="inp mt-1" value={gen.dueDate} onChange={(e) => setGen({ ...gen, dueDate: e.target.value })} /></div>
+        <div className="w-full">
+          <h3 className="text-base font-bold text-navy">Generate charges for selected class</h3>
+          <p className="text-xs text-muted">Creates one charge per fee head for every active student. Running it again for the same period never double-charges.</p>
+        </div>
+        <Field id="gp" label="Period" className="w-36"><input id="gp" className="inp" value={gen.period} onChange={(e) => setGen({ ...gen, period: e.target.value })} maxLength={20} placeholder="2026-04" required /></Field>
+        <Field id="gd" label="Due date"><input id="gd" type="date" className="inp" value={gen.dueDate} onChange={(e) => setGen({ ...gen, dueDate: e.target.value })} /></Field>
         <button className="btn" disabled={!classId}>Generate</button>
       </form>
     </div>
@@ -209,21 +305,34 @@ function Report() {
   return (
     <div className="space-y-4">
       <div className="card flex flex-wrap items-end gap-3">
-        <div><label htmlFor="rf" className="text-sm font-semibold">From</label><input id="rf" type="date" className="inp mt-1" max={todayIST()} value={from} onChange={(e) => setFrom(e.target.value)} /></div>
-        <div><label htmlFor="rt" className="text-sm font-semibold">To</label><input id="rt" type="date" className="inp mt-1" max={todayIST()} value={to} onChange={(e) => setTo(e.target.value)} /></div>
-        {d && <button className="btn btn-alt" onClick={() => downloadCsv(`collection-${from}-${to}.csv`, [['Date', 'Receipts', 'Total'], ...d.byDay.map((x) => [x.date, x.receipts, x.total])])}>Download CSV</button>}
+        <Field id="rf" label="From"><input id="rf" type="date" className="inp" max={todayIST()} value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
+        <Field id="rt" label="To"><input id="rt" type="date" className="inp" max={todayIST()} value={to} onChange={(e) => setTo(e.target.value)} /></Field>
+        {d && (
+          <button
+            type="button"
+            className="btn btn-alt"
+            onClick={() => downloadCsv(`collection-${from}-${to}.csv`, [['Date', 'Receipts', 'Total'], ...d.byDay.map((x) => [x.date, x.receipts, x.total])])}
+          >
+            Download CSV
+          </button>
+        )}
       </div>
-      {err && <p role="alert" className="card text-sm text-red-700">{err}</p>}
+      {err && <Alert msg={{ err: true, text: err }} />}
       {d && (
         <>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <div className="card text-center"><p className="font-serif text-2xl text-navy">{inr(d.total)}</p><p className="text-xs uppercase tracking-wider text-navy/60">Collected</p></div>
-            {d.byMode.map((m) => <div key={m.mode} className="card text-center"><p className="font-serif text-2xl text-navy">{inr(m.total)}</p><p className="text-xs uppercase tracking-wider text-navy/60">{m.mode} · {m.receipts}</p></div>)}
+            <StatCard label="Total collected" value={inr(d.total)} tone="success" />
+            {d.byMode.map((m) => <StatCard key={m.mode} label={m.mode} value={inr(m.total)} hint={`${m.receipts} receipt(s)`} />)}
           </div>
-          <div className="card overflow-x-auto">
-            <table className="w-full text-sm"><thead><tr><th>Date</th><th>Receipts</th><th>Total</th></tr></thead>
-              <tbody>{d.byDay.map((x) => <tr key={x.date}><td>{x.date}</td><td>{x.receipts}</td><td>{inr(x.total)}</td></tr>)}{!d.byDay.length && <tr><td colSpan="3" className="text-navy/60">No collection in this range.</td></tr>}</tbody></table>
-            {d.voided > 0 && <p className="mt-2 text-xs text-navy/60">{d.voided} voided receipt(s) in this range are not counted.</p>}
+          <div className="card overflow-x-auto p-0">
+            <table className="w-full text-sm">
+              <thead><tr><th>Date</th><th>Receipts</th><th className="text-right">Total</th></tr></thead>
+              <tbody>
+                {d.byDay.map((x) => <tr key={x.date}><td>{x.date}</td><td>{x.receipts}</td><td className="text-right font-semibold">{inr(x.total)}</td></tr>)}
+                {!d.byDay.length && <tr><td colSpan="3" className="py-6 text-center text-muted">No collection in this range.</td></tr>}
+              </tbody>
+            </table>
+            {d.voided > 0 && <p className="px-4 py-2.5 text-xs text-muted">{d.voided} voided receipt(s) in this range are not counted.</p>}
           </div>
         </>
       )}
@@ -235,11 +344,8 @@ export default function Fees() {
   const [tab, setTab] = useState('collect')
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Fees sections">
-        {TABS.map(([k, l]) => (
-          <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`rounded-full border border-navy/30 px-3 py-1.5 text-sm font-medium ${tab === k ? 'bg-saffron text-black' : 'bg-white'}`}>{l}</button>
-        ))}
-      </div>
+      <PageHeader title="Fees & receipts" subtitle="Collect payments, track dues, configure fee heads, and view collection reports." />
+      <Tabs items={TABS} value={tab} onChange={setTab} label="Fees sections" />
       {tab === 'collect' && <Collect />}
       {tab === 'dues' && <Dues />}
       {tab === 'setup' && <Setup />}
