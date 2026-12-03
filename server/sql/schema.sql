@@ -469,3 +469,6 @@ BEGIN
     EXECUTE format('CREATE POLICY tenant_isolation ON %I USING (school_id = app_school()) WITH CHECK (school_id = app_school())', t);
   END LOOP;
 END $$;
+
+-- Assessment type of a teacher's rating set: FA = Formative, SA = Summative. Only the teacher sets it (routes/progress.js); home ratings leave it NULL.
+ALTER TABLE progress_ratings ADD COLUMN IF NOT EXISTS assessment_type TEXT CHECK (assessment_type IN ('FA','SA'));

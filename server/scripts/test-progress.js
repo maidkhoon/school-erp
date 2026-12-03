@@ -106,6 +106,24 @@ try {
   check('hidden skill cannot be rated', (await rate(tt, kid1, [{ skillId: sid, score: 3 }])).status === 400)
   check('hidden skill drops off cards without a score', byName(await card(tt, kid1, 'Term 2'), sid) === undefined)
 
+
+  // ---- assessment type FA/SA: teacher only ----
+  const typed = (tok, student, assessmentType, ratings, term = 'Term 1') => call('PUT', `/progress/students/${student.id}/ratings`, { term, ratings, assessmentType }, tok)
+  const sch = [{ skillId: school[2].id, score: 7 }]
+  check('teacher sets FA', (await typed(tt, kid1, 'FA', sch)).status === 200 && (await card(tt, kid1)).body.assessmentType === 'FA')
+  check('teacher changes to SA', (await typed(tt, kid1, 'SA', sch)).status === 200 && (await card(p1, kid1)).body.assessmentType === 'SA')
+  check('SA applies to every school score of the term', (await card(tt, kid1)).body.skills.filter((x) => x.category === 'school' && x.score != null).every((x) => x.assessment_type === 'SA'))
+  check('student sees the type', (await card(s1, kid1)).body.assessmentType === 'SA')
+  check('invalid type rejected', (await typed(tt, kid1, 'XX', sch)).status === 400 && (await typed(tt, kid1, null, sch)).status === 400 && (await typed(tt, kid1, 'fa', sch)).status === 400)
+  check('parent cannot set type', (await typed(p1, kid1, 'FA', [{ skillId: hid, score: 5 }])).status === 403)
+  check('student cannot set type', (await typed(s1, kid1, 'FA', [{ skillId: hid, score: 5 }])).status === 403)
+  check('admin cannot set type', (await typed(ta, kid1, 'FA', sch)).status === 403)
+  check('type unchanged after refused attempts', (await card(tt, kid1)).body.assessmentType === 'SA')
+  check('parent and admin saves without the field keep the type', (await rate(p1, kid1, [{ skillId: hid, score: 6 }])).status === 200 && (await rate(ta, kid1, sch)).status === 200 && (await card(tt, kid1)).body.assessmentType === 'SA')
+  check('home ratings carry no type', (await card(tt, kid1)).body.skills.filter((x) => x.category === 'home').every((x) => x.assessment_type === null))
+  check('a term never typed has none', (await card(tt, kid1, 'Term 2')).body.assessmentType === null)
+  check('DB rejects bad type', await q("UPDATE progress_ratings SET assessment_type='ZZ' WHERE student_id=$1", [kid1.id]).then(() => false, () => true))
+
   // ---- database-level checks ----
   check('DB rejects score 11', await q("INSERT INTO progress_ratings (school_id,student_id,skill_id,term,score) SELECT school_id,$1,$2,'x',11 FROM students WHERE id=$1", [kid1.id, sid2]).then(() => false, () => true))
   check('unauthenticated request rejected', (await call('GET', '/progress/skills')).status === 401)

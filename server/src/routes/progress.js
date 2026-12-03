@@ -91,16 +91,22 @@ r.get('/students/:id/card', async (req, res) => {
   const terms = (await q('SELECT term FROM progress_ratings WHERE student_id=$1 GROUP BY term ORDER BY max(updated_at) DESC', [a.st.id])).rows.map((x) => x.term)
   const term = String(req.query.term ?? terms[0] ?? '').trim().slice(0, 40)
   const { rows } = await q(
-    `SELECT k.id, k.name, k.category, g.score, g.notes, g.updated_at, u.name AS rated_by_name
+    `SELECT k.id, k.name, k.category, g.score, g.notes, g.assessment_type, g.updated_at, u.name AS rated_by_name
      FROM progress_skills k LEFT JOIN progress_ratings g ON g.skill_id=k.id AND g.student_id=$1 AND g.term=$2 LEFT JOIN users u ON u.id=g.rated_by
      WHERE k.school_id=$3 AND (k.active OR g.id IS NOT NULL) ORDER BY k.category DESC, k.sort_order, k.id`, [a.st.id, term, req.user.school_id])
-  res.json({ student: a.st, school: req.user.school_name, term, terms, rates: a.rates, skills: rows })
+  const assessmentType = rows.find((x) => x.category === 'school' && x.assessment_type)?.assessment_type ?? null
+  res.json({ student: a.st, school: req.user.school_name, term, terms, rates: a.rates, assessmentType, skills: rows })
 })
 
 // ---- save scores (null/empty score clears one). Teacher/admin write school skills, parent writes home skills ----
 r.put('/students/:id/ratings', requireRole('admin', 'teacher', 'parent'), async (req, res) => {
   const a = await access(req, Number(req.params.id))
   if (!a) return res.status(404).json({ error: 'Student not found' })
+  // FA/SA is the teacher's call alone: any other role sending the field is refused, not silently ignored
+  const hasType = req.body && 'assessmentType' in req.body
+  if (hasType && req.user.role !== 'teacher') return res.status(403).json({ error: 'Only the class teacher can set the assessment type' })
+  const atype = hasType ? req.body.assessmentType : undefined
+  if (hasType && !['FA', 'SA'].includes(atype)) return res.status(400).json({ error: 'Assessment type must be FA or SA' })
   const term = String(req.body?.term ?? '').trim()
   const items = req.body?.ratings
   if (term.length < 1 || term.length > 40) return res.status(400).json({ error: 'Term / period name is required (up to 40 characters)' })
@@ -126,9 +132,11 @@ r.put('/students/:id/ratings', requireRole('admin', 'teacher', 'parent'), async 
          ON CONFLICT (student_id, skill_id, term) DO UPDATE SET score=$5, notes=$6, rated_by=$7, updated_at=now()`,
         [req.user.school_id, a.st.id, x.skillId, term, x.score, x.notes, req.user.id])
     }
+    // one type for the whole school-skill set of this term; saving without it leaves the stored value alone
+    if (atype) await c.query("UPDATE progress_ratings g SET assessment_type=$3 FROM progress_skills k WHERE k.id=g.skill_id AND k.category='school' AND g.student_id=$1 AND g.term=$2", [a.st.id, term, atype])
     await c.query('COMMIT')
   } catch (e) { await c.query('ROLLBACK').catch(() => {}); throw e } finally { c.release() }
-  audit(req, 'progress.rate', 'student', a.st.id, { term, n: clean.length, category: a.rates })
+  audit(req, 'progress.rate', 'student', a.st.id, { term, n: clean.length, category: a.rates, assessmentType: atype })
   res.json({ ok: true })
 })
 

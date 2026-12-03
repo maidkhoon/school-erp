@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useParams, useSearchParams } from 'react-router-dom'
 import { api, getBranding } from '../api'
+import { useAuth } from '../App'
 
 // Progress card: skills scored 0-10. Teacher rates 'school' skills, parent rates 'home' skills (a different list).
 
@@ -11,11 +12,12 @@ function useCard(studentId, edit) {
   const [term, setTerm] = useState('')
   const [d, setD] = useState(null)
   const [vals, setVals] = useState({})
+  const [atype, setAtype] = useState('')
   const [msg, setMsg] = useState(null)
   const load = useCallback((t) => {
     if (!studentId) return
     api(`/progress/students/${studentId}/card${t ? `?term=${encodeURIComponent(t)}` : ''}`).then((c) => {
-      setD(c); setTerm((cur) => cur || c.term || 'Term 1')
+      setD(c); setAtype(c.assessmentType || ''); setTerm((cur) => cur || c.term || 'Term 1')
       setVals(Object.fromEntries(c.skills.map((s) => [s.id, { score: s.score ?? '', notes: s.notes ?? '' }])))
     }).catch((e) => setMsg({ err: true, text: e.message }))
   }, [studentId])
@@ -25,9 +27,11 @@ function useCard(studentId, edit) {
     setMsg(null)
     const ratings = d.skills.filter((s) => s.category === edit).map((s) => ({ skillId: s.id, score: vals[s.id]?.score === '' ? null : Number(vals[s.id]?.score), notes: vals[s.id]?.notes }))
     if (!ratings.length) return
-    try { await api(`/progress/students/${studentId}/ratings`, { method: 'PUT', body: { term, ratings } }); setMsg({ text: 'Saved.' }); load(term) } catch (e) { setMsg({ err: true, text: e.message }) }
+    const body = { term, ratings }
+    if (edit === 'school' && atype) body.assessmentType = atype
+    try { await api(`/progress/students/${studentId}/ratings`, { method: 'PUT', body }); setMsg({ text: 'Saved.' }); load(term) } catch (e) { setMsg({ err: true, text: e.message }) }
   }
-  return { term, d, vals, setVals, msg, pick, save }
+  return { term, d, vals, setVals, msg, pick, save, atype, setAtype }
 }
 
 function TermBox({ term, terms = [], pick }) {
@@ -67,6 +71,7 @@ function Skills({ title, hint, skills, vals, setVals, editable }) {
 }
 
 const Msg = ({ msg }) => msg ? <p role={msg.err ? 'alert' : 'status'} className={`text-sm ${msg.err ? 'text-red-700' : 'text-forest'}`}>{msg.text}</p> : null
+const ATYPE = { FA: 'Formative Assessment (FA)', SA: 'Summative Assessment (SA)' }
 const printLink = (id, term) => `/progress-card/${id}?term=${encodeURIComponent(term)}`
 
 // ---- parent tab (inside Parent.jsx): teacher's scores and the parent's home scores side by side ----
@@ -81,7 +86,7 @@ export function ParentProgress({ id }) {
         <a className="btn btn-alt" href={printLink(id, term)} target="_blank" rel="noreferrer">Print progress card</a>
       </div>
       <div className="grid gap-3 md:grid-cols-2">
-        <Skills title="At school (rated by the teacher)" hint="Scores out of 10 given by the class teacher." skills={school} vals={vals} setVals={setVals} />
+        <Skills title={`At school (rated by the teacher)${d.assessmentType ? ` · ${d.assessmentType}` : ''}`} hint="Scores out of 10 given by the class teacher." skills={school} vals={vals} setVals={setVals} />
         <Skills title="At home (rated by you)" hint="Rate your child from 0 to 10 for this term, then save." skills={home} vals={vals} setVals={setVals} editable />
       </div>
       <div className="flex items-center gap-3"><button className="btn" onClick={save}>Save home scores</button><Msg msg={msg} /></div>
@@ -129,7 +134,8 @@ export default function Progress() {
     setStudents([]); setStudentId('')
     if (classId) api(`/students?classId=${classId}`).then((s) => { setStudents(s); if (s[0]) setStudentId(String(s[0].id)) })
   }, [classId])
-  const { d, term, vals, setVals, msg, pick, save } = useCard(studentId, 'school')
+  const { d, term, vals, setVals, msg, pick, save, atype, setAtype } = useCard(studentId, 'school')
+  const teacher = useAuth().user.role === 'teacher'
   return (
     <div className="space-y-4">
       <div className="card flex flex-wrap items-end gap-3">
@@ -138,6 +144,9 @@ export default function Progress() {
         <div><label htmlFor="ps" className="text-sm font-semibold">Student</label>
           <select id="ps" className="inp mt-1" value={studentId} onChange={(e) => setStudentId(e.target.value)}>{students.map((s) => <option key={s.id} value={s.id}>{s.roll_no ? `${s.roll_no}. ` : ''}{s.name}</option>)}</select></div>
         {d && <TermBox term={term} terms={d.terms} pick={pick} />}
+        {d && (teacher
+          ? <div><label htmlFor="pat" className="text-sm font-semibold">Assessment type</label><select id="pat" className="inp mt-1" value={atype} onChange={(e) => setAtype(e.target.value)}><option value="">- choose -</option><option value="FA">FA · Formative</option><option value="SA">SA · Summative</option></select></div>
+          : d.assessmentType && <p className="text-sm">Assessment: <b>{d.assessmentType}</b> (set by the class teacher)</p>)}
         {d && <a className="btn btn-alt" href={printLink(studentId, term)} target="_blank" rel="noreferrer">Print progress card</a>}
       </div>
       {!studentId && <p className="card text-sm">No students in this class yet.</p>}
@@ -164,7 +173,7 @@ export function StudentProgress() {
     <div className="space-y-3">
       <div className="card flex flex-wrap items-end gap-3"><TermBox term={term} terms={d.terms} pick={pick} /><a className="btn btn-alt" href={printLink(id, term)} target="_blank" rel="noreferrer">Print progress card</a></div>
       <div className="grid gap-3 md:grid-cols-2">
-        <Skills title="At school" hint="Rated by your teacher." skills={d.skills.filter((s) => s.category === 'school')} vals={vals} setVals={setVals} />
+        <Skills title={`At school${d.assessmentType ? ` · ${d.assessmentType}` : ''}`} hint="Rated by your teacher." skills={d.skills.filter((s) => s.category === 'school')} vals={vals} setVals={setVals} />
         <Skills title="At home" hint="Rated by your parent." skills={d.skills.filter((s) => s.category === 'home')} vals={vals} setVals={setVals} />
       </div>
     </div>
@@ -211,7 +220,7 @@ export function ProgressPrint() {
           {b.logo && <img src={b.logo} alt="" className="mx-auto mb-2 h-16 object-contain" />}
           <h1 className="font-serif text-xl font-semibold text-navy">{d.school}</h1>
           {(b.address || b.phone) && <p className="text-xs text-navy/70">{[b.address, b.phone].filter(Boolean).join(' · ')}</p>}
-          <p className="text-sm uppercase tracking-widest text-navy/70">Progress card · {d.term || 'No term yet'}</p>
+          <p className="text-sm uppercase tracking-widest text-navy/70">Progress card · {d.term || 'No term yet'}{d.assessmentType ? ` · ${ATYPE[d.assessmentType]}` : ''}</p>
         </header>
         <dl className="grid grid-cols-2 gap-x-6 gap-y-1 text-sm">
           <div><dt className="inline text-navy/70">Name: </dt><dd className="inline font-medium">{st.name}</dd></div>
