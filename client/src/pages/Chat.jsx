@@ -236,12 +236,12 @@ function Thread({ id, me, onBack }) {
           ? <>They set up new keys. <button className="underline" onClick={() => reshare(m)}>Check code &amp; re-share</button></>
           : 'They need to open Chat and set a new passphrase first.'}</p>
       ))}
-      <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs" role="group" aria-label="Filter messages">
+      {me.role !== 'student' && <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs" role="group" aria-label="Filter messages">
         {[['all', 'All', msgs.length], ['hw', TAGS.hw, counts.hw], ['result', TAGS.result, counts.result], ['progress', TAGS.progress, counts.progress], ['files', '📎 Files', counts.files]].map(([v, label, n]) => (
           <button key={v} type="button" aria-pressed={filter === v} onClick={() => setFilter(v)} className={`rounded-full px-2.5 py-1 ${filter === v ? 'bg-navy text-white' : 'bg-navy/10'}`}>{label} {n}</button>
         ))}
         {filter !== 'all' && shown.length > 0 && <button type="button" className="ml-auto underline" onClick={downloadRecord}>Download record</button>}
-      </div>
+      </div>}
       <div className="my-2 flex-1 space-y-2 overflow-y-auto" aria-live="polite">
         {shown.map((m) => <Bubble key={m.id} m={m} mine={m.sender_id === me.id} name={name} onReply={(x) => { setReplyTo(x); document.getElementById('msg')?.focus() }} jump={jump} threadKey={key.current} threadId={id} />)}
         {key.current && !shown.length && <p className="text-sm text-navy/60">{msgs.length ? 'Nothing in this filter yet.' : 'No messages yet. Say hello.'}</p>}
