@@ -70,6 +70,33 @@ platformRouter.get('/schools', async (_req, res) => {
   res.json(rows)
 })
 
+// Platform owner creates a school + its first admin (works even when public signup is closed). days empty = no expiry.
+platformRouter.post('/schools', async (req, res) => {
+  const { schoolName = '', slug = '', adminName = '', username = '', password = '', email = '', planId = 'trial', days } = req.body || {}
+  const mail = email ? cleanEmail(email) : null
+  if (email && !mail) return res.status(400).json({ error: 'That email address does not look right' })
+  const code = String(slug).trim().toLowerCase()
+  if (!String(schoolName).trim() || !String(adminName).trim() || !String(username).trim()) return res.status(400).json({ error: 'School name, admin name and username are required' })
+  if (!/^[a-z0-9][a-z0-9-]{2,29}$/.test(code) || RESERVED.includes(code)) return res.status(400).json({ error: 'School code must be 3-30 letters, numbers or hyphens' })
+  if (String(password).length < 8) return res.status(400).json({ error: 'Password must be 8+ characters' })
+  const d = days === '' || days == null ? null : Number(days)
+  if (d !== null && !(Number.isInteger(d) && d >= 1 && d <= 3650)) return res.status(400).json({ error: 'Days must be a whole number, or empty for no expiry' })
+  if (!(await q('SELECT 1 FROM plans WHERE id=$1', [planId])).rows.length) return res.status(400).json({ error: 'Unknown plan' })
+  const c = await pool.connect()
+  try {
+    await c.query('BEGIN')
+    const sc = await c.query('INSERT INTO schools (slug, name, plan_id, valid_until) VALUES ($1,$2,$3, CASE WHEN $4::int IS NULL THEN NULL ELSE now() + make_interval(days => $4::int) END) RETURNING id', [code, String(schoolName).trim(), planId, d])
+    await c.query("INSERT INTO users (school_id, name, username, password_hash, role, email) VALUES ($1,$2,$3,$4,'admin',$5)", [sc.rows[0].id, String(adminName).trim(), String(username).trim(), await bcrypt.hash(String(password), 10), mail])
+    await c.query('COMMIT')
+    audit(req, 'school.create', 'school', sc.rows[0].id, { slug: code, planId })
+    res.status(201).json({ id: sc.rows[0].id, school: code })
+  } catch (e) {
+    await c.query('ROLLBACK')
+    if (e.code === '23505') return res.status(409).json({ error: 'That school code is already taken' })
+    throw e
+  } finally { c.release() }
+})
+
 // When the last verified off-site backup finished (null = never recorded). The page warns when it is stale.
 platformRouter.get('/backup', async (_req, res) => {
   const row = (await q('SELECT last_ok_at, size_bytes::float8 AS size_bytes, location FROM backup_status WHERE id=1')).rows[0]

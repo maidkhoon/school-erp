@@ -14,6 +14,17 @@ export default function Platform() {
     try { await api(`/platform/schools/${id}`, { method: 'PATCH', body }); setMsg({ text: ok }); load() } catch (e) { setMsg({ err: true, text: e.message }) }
   }
 
+  const blank = { schoolName: '', slug: '', adminName: '', username: '', password: '', email: '', planId: 'trial', days: '' }
+  const [form, setForm] = useState(blank)
+  const f = (k) => ({ value: form[k], onChange: (e) => setForm({ ...form, [k]: e.target.value }) })
+  async function createSchool(e) {
+    e.preventDefault()
+    try {
+      const r = await api('/platform/schools', { method: 'POST', body: form })
+      setForm(blank); setMsg({ text: `School created. Admin logs in with school code "${r.school}" and the username/password you set.` }); load()
+    } catch (x) { setMsg({ err: true, text: x.message }) }
+  }
+
   const [plans, setPlans] = useState([])
   const [history, setHistory] = useState(null)
   useEffect(() => { api('/platform/plans').then(setPlans) }, [])
@@ -73,6 +84,18 @@ export default function Platform() {
           </details>
         ))}
       </div>
+      <form onSubmit={createSchool} className="card grid gap-3 sm:grid-cols-2" aria-label="Create school">
+        <h2 className="font-serif text-lg text-navy sm:col-span-2">Create a school</h2>
+        <div><label htmlFor="ns" className="text-sm font-semibold">School name *</label><input id="ns" className="inp mt-1" required {...f('schoolName')} /></div>
+        <div><label htmlFor="nc" className="text-sm font-semibold">School code * (3-30 letters, numbers, hyphens)</label><input id="nc" className="inp mt-1" required autoComplete="off" {...f('slug')} /></div>
+        <div><label htmlFor="na" className="text-sm font-semibold">Admin name *</label><input id="na" className="inp mt-1" required {...f('adminName')} /></div>
+        <div><label htmlFor="nu" className="text-sm font-semibold">Admin username *</label><input id="nu" className="inp mt-1" required autoComplete="off" {...f('username')} /></div>
+        <div><label htmlFor="np" className="text-sm font-semibold">Admin password * (8+ chars)</label><input id="np" type="password" minLength={8} className="inp mt-1" required autoComplete="new-password" {...f('password')} /></div>
+        <div><label htmlFor="ne" className="text-sm font-semibold">Admin email (for password reset)</label><input id="ne" type="email" className="inp mt-1" {...f('email')} /></div>
+        <div><label htmlFor="nl" className="text-sm font-semibold">Plan</label><select id="nl" className="inp mt-1" {...f('planId')}>{PLANS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
+        <div><label htmlFor="nd" className="text-sm font-semibold">Access days (empty = no expiry)</label><input id="nd" type="number" min="1" className="inp mt-1" {...f('days')} /></div>
+        <button className="btn btn-saf sm:col-span-2 sm:w-fit">Create school</button>
+      </form>
       <h2 className="font-serif text-xl text-navy">Schools on the platform ({schools.length})</h2>
       {msg && <p role={msg.err ? 'alert' : 'status'} className={`card text-sm ${msg.err ? 'text-red-700' : 'text-forest'}`}>{msg.text}</p>}
       {schools.map((s) => (
