@@ -12,7 +12,19 @@ const when = (t) => new Date(t).toLocaleString('en-IN', { day: 'numeric', month:
 
 // Replies and attachments are sent as encrypted JSON {v:1,t:text,re:{id,n,q},f:{id,name,type,size}} so the server never sees
 // what was quoted or what the file is called. Plain messages stay plain text.
-const pack = (text, re, f) => (re || f ? JSON.stringify({ v: 1, t: text, ...(re ? { re } : {}), ...(f ? { f } : {}) }) : text)
+const pack = (text, re, f, k) => (re || f || k ? JSON.stringify({ v: 1, t: text, ...(re ? { re } : {}), ...(f ? { f } : {}), ...(k ? { k } : {}) }) : text)
+
+// Progress record: study/progress messages are tagged and filtered in the browser (the server cannot read them).
+// The sender can pick a tag (stored inside the encrypted message); "Auto" guesses it from the words used. Untagged messages are guessed on display.
+export const TAGS = { hw: '📚 Homework', result: '📝 Test / exam', progress: '📈 Progress' }
+const autoTag = (text) => {
+  const t = text || ''
+  if (/\b(home\s?work|hw|assignment|worksheet|project|revision|revise|practice|submit|notebook|copy work)\b|होमवर्क|गृहकार्य/i.test(t)) return 'hw'
+  if (/\b(results?|marks?|scores?|scored|grades?|percent(age)?|rank|tests?|exams?|quiz|fa\s?\d?|sa\s?\d?|pt\s?\d?|report card|paper)\b|परीक्षा|रिजल्ट|अंक/i.test(t)) return 'result'
+  if (/progress|improv|weak|strong|attention|behaviou?r|focus|concentrat|attendance|performance|discipline|talent|skill|दिक्कत|सुधार/i.test(t)) return 'progress'
+  return null
+}
+const tagOf = (m) => m.k || autoTag(m.text)
 const unpack = (plain) => {
   if (plain.startsWith('{"v":1,')) {
     try {
@@ -20,11 +32,12 @@ const unpack = (plain) => {
       if (typeof j.t === 'string') return {
         text: j.t,
         re: j.re && typeof j.re.q === 'string' ? { id: Number(j.re.id), n: String(j.re.n || ''), q: j.re.q } : null,
+        k: ['hw', 'result', 'progress'].includes(j.k) ? j.k : null,
         f: j.f && Number.isInteger(j.f.id) ? { id: j.f.id, name: String(j.f.name || 'file').slice(0, 120), type: String(j.f.type || ''), size: Number(j.f.size) || 0 } : null,
       }
     } catch { /* plain text that merely looks like JSON */ }
   }
-  return { text: plain, re: null, f: null }
+  return { text: plain, re: null, f: null, k: null }
 }
 const MAX_FILE = 5 * 1024 * 1024
 const IMG = /^image\/(png|jpeg|webp|gif)$/ // only these are shown inline; everything else is a download
@@ -74,6 +87,7 @@ function Bubble({ m, mine, name, onReply, jump, threadKey, threadId }) {
       <div className={`max-w-[85%] rounded-xl px-3 py-1.5 text-sm ${mine ? 'bg-navy text-white' : 'bg-navy/10'}`} style={{ transform: `translateX(${dx}px)`, transition: dx ? 'none' : 'transform .15s' }}>
         {!mine && <p className="text-xs font-semibold">{name(m.sender_id)}</p>}
         {m.re && <button type="button" onClick={() => jump(m.re.id)} className={`mb-1 block w-full rounded border-l-4 px-2 py-0.5 text-left text-xs ${mine ? 'border-white/60 bg-white/15' : 'border-navy/50 bg-white/60'}`}><b>{m.re.n}</b><span className="block truncate opacity-80">{m.re.q}</span></button>}
+        {tagOf(m) && <p className="mb-0.5 text-[10px] font-semibold uppercase tracking-wide opacity-80">{TAGS[tagOf(m)]}</p>}
         {m.f && <Attachment f={m.f} threadKey={threadKey} threadId={threadId} />}
         {(m.text || m.text == null) && <p className="whitespace-pre-wrap break-words">{m.text ?? '⚠ Could not decrypt this message'}</p>}
         <p className="text-right text-[10px] opacity-70">{when(m.created_at)}</p>
@@ -120,6 +134,7 @@ function Setup({ me, keys, onDone }) {
 
 function Thread({ id, me, onBack }) {
   const [info, setInfo] = useState(null), [msgs, setMsgs] = useState([]), [text, setText] = useState(''), [err, setErr] = useState(''), [replyTo, setReplyTo] = useState(null), [file, setFile] = useState(null), [busy, setBusy] = useState(false)
+  const [tag, setTag] = useState('auto'), [filter, setFilter] = useState('all')
   const [codes, setCodes] = useState({}) // userId -> short fingerprint
   const key = useRef(null), last = useRef(0), end = useRef(null)
   const name = (uid) => info?.members.find((m) => m.id === uid)?.name || 'Someone'
@@ -143,7 +158,7 @@ function Thread({ id, me, onBack }) {
         const rows = await api(`/chat/threads/${id}/messages${last.current ? `?after=${last.current}` : ''}`)
         if (!rows.length || stop) return
         const out = await Promise.all(rows.map(async (m) => {
-          try { return { ...m, ...unpack(await C.decryptMessage(key.current, id, m.sender_id, m)) } } catch { return { ...m, text: null, re: null, f: null } }
+          try { return { ...m, ...unpack(await C.decryptMessage(key.current, id, m.sender_id, m)) } } catch { return { ...m, text: null, re: null, f: null, k: null } }
         }))
         if (stop) return
         last.current = rows[rows.length - 1].id
@@ -171,8 +186,8 @@ function Thread({ id, me, onBack }) {
         f = { id: d.id, name: file.name, type: file.type, size: file.size }
       }
       const re = replyTo && { id: replyTo.id, n: replyTo.sender_id === me.id ? 'You' : name(replyTo.sender_id), q: (replyTo.text || (replyTo.f ? `📎 ${replyTo.f.name}` : '')).slice(0, 120) }
-      await api(`/chat/threads/${id}/messages`, { method: 'POST', body: await C.encryptMessage(key.current, id, me.id, pack(t, re, f)) })
-      setText(''); setReplyTo(null); setFile(null)
+      await api(`/chat/threads/${id}/messages`, { method: 'POST', body: await C.encryptMessage(key.current, id, me.id, pack(t, re, f, tag === 'auto' ? autoTag(t) : tag === 'none' ? null : tag)) })
+      setText(''); setReplyTo(null); setFile(null); setTag('auto')
     } catch (x) { setErr(x.message) } finally { setBusy(false) }
   }
   function pick(e) {
@@ -193,6 +208,15 @@ function Thread({ id, me, onBack }) {
     } catch (x) { setErr(x.message) }
   }
 
+  const counts = { hw: 0, result: 0, progress: 0, files: 0 }
+  for (const m of msgs) { const g = tagOf(m); if (g) counts[g]++; if (m.f) counts.files++ }
+  const shown = filter === 'all' ? msgs : filter === 'files' ? msgs.filter((m) => m.f) : msgs.filter((m) => tagOf(m) === filter)
+  function downloadRecord() {
+    const lines = shown.map((m) => `[${when(m.created_at)}] ${m.sender_id === me.id ? 'You' : name(m.sender_id)}${tagOf(m) ? ` (${TAGS[tagOf(m)].replace(/^\S+\s/, '')})` : ''}: ${m.text || ''}${m.f ? ` [file: ${m.f.name}]` : ''}`)
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(new Blob([`Progress record: ${info.student.name} (${info.student.class_name || ''} ${info.student.section || ''})\n\n${lines.join('\n')}\n`], { type: 'text/plain' }))
+    a.download = `progress-${info.student.name.replace(/[^a-z0-9]+/gi, '-')}.txt`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000)
+  }
   const jump = (mid) => { const el = document.getElementById(`m-${mid}`); if (el) { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); el.classList.add('bg-amber-100'); setTimeout(() => el.classList.remove('bg-amber-100'), 1200) } }
 
   if (!info) return <p className="card text-sm">{err || 'Loading…'}</p>
@@ -212,9 +236,15 @@ function Thread({ id, me, onBack }) {
           ? <>They set up new keys. <button className="underline" onClick={() => reshare(m)}>Check code &amp; re-share</button></>
           : 'They need to open Chat and set a new passphrase first.'}</p>
       ))}
+      <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs" role="group" aria-label="Filter messages">
+        {[['all', 'All', msgs.length], ['hw', TAGS.hw, counts.hw], ['result', TAGS.result, counts.result], ['progress', TAGS.progress, counts.progress], ['files', '📎 Files', counts.files]].map(([v, label, n]) => (
+          <button key={v} type="button" aria-pressed={filter === v} onClick={() => setFilter(v)} className={`rounded-full px-2.5 py-1 ${filter === v ? 'bg-navy text-white' : 'bg-navy/10'}`}>{label} {n}</button>
+        ))}
+        {filter !== 'all' && shown.length > 0 && <button type="button" className="ml-auto underline" onClick={downloadRecord}>Download record</button>}
+      </div>
       <div className="my-2 flex-1 space-y-2 overflow-y-auto" aria-live="polite">
-        {msgs.map((m) => <Bubble key={m.id} m={m} mine={m.sender_id === me.id} name={name} onReply={(x) => { setReplyTo(x); document.getElementById('msg')?.focus() }} jump={jump} threadKey={key.current} threadId={id} />)}
-        {key.current && !msgs.length && <p className="text-sm text-navy/60">No messages yet. Say hello.</p>}
+        {shown.map((m) => <Bubble key={m.id} m={m} mine={m.sender_id === me.id} name={name} onReply={(x) => { setReplyTo(x); document.getElementById('msg')?.focus() }} jump={jump} threadKey={key.current} threadId={id} />)}
+        {key.current && !shown.length && <p className="text-sm text-navy/60">{msgs.length ? 'Nothing in this filter yet.' : 'No messages yet. Say hello.'}</p>}
         <div ref={end} />
       </div>
       {err && <p role="alert" className="text-sm text-red-700">{err}</p>}
@@ -223,6 +253,7 @@ function Thread({ id, me, onBack }) {
       <form onSubmit={send} className="flex gap-2">
         <label htmlFor="msg" className="sr-only">Message</label>
         <label className={`btn btn-alt cursor-pointer ${key.current ? '' : 'pointer-events-none opacity-50'}`} title="Attach a photo or document (max 5 MB)" aria-label="Attach file">📎<input type="file" className="sr-only" onChange={pick} accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv" disabled={!key.current} /></label>
+        <select aria-label="Message type" title="Message type (Auto guesses from the words)" className="inp w-auto px-1" value={tag} onChange={(e) => setTag(e.target.value)} disabled={!key.current}><option value="auto">Auto</option><option value="hw">Homework</option><option value="result">Test/exam</option><option value="progress">Progress</option><option value="none">General</option></select>
         <input id="msg" className="inp flex-1" value={text} maxLength={4000} onChange={(e) => setText(e.target.value)} placeholder="Write a message…" disabled={!key.current} autoComplete="off" />
         <button className="btn btn-saf" disabled={!key.current || busy || (!text.trim() && !file)}>{busy ? '…' : 'Send'}</button>
       </form>
