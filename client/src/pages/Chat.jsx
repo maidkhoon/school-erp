@@ -288,7 +288,7 @@ function Thread({ id, me, onBack }) {
   if (!info) return err ? <Alert msg={{ err: true, text: err }} /> : <Skeleton rows={5} />
   const lost = info.members.filter((m) => !m.has_key)
   return (
-    <div className="card flex h-[74vh] flex-col p-4">
+    <div className="card flex h-[max(30rem,calc(100dvh-8rem))] flex-col p-4">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--navy-border)] pb-3">
         <div>
           <div className="flex items-center gap-2">
