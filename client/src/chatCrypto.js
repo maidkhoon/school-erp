@@ -55,6 +55,19 @@ export async function decryptMessage(threadKey, threadId, senderId, { iv, cipher
   return dec.decode(await subtle.decrypt({ name: 'AES-GCM', iv: fromB64(iv), additionalData: aad(threadId, senderId) }, threadKey, fromB64(ciphertext)))
 }
 
+// Attachments: bytes in, iv(12)+ciphertext out. AAD binds the file to the thread and sender like a message.
+const fileAad = (threadId, senderId) => enc.encode(`chatfile:${threadId}:${senderId}`)
+export async function encryptFile(threadKey, threadId, senderId, bytes) {
+  const iv = rand(12)
+  const ct = new Uint8Array(await subtle.encrypt({ name: 'AES-GCM', iv, additionalData: fileAad(threadId, senderId) }, threadKey, bytes))
+  const out = new Uint8Array(12 + ct.length); out.set(iv); out.set(ct, 12)
+  return out
+}
+export async function decryptFile(threadKey, threadId, senderId, blob) {
+  const b = new Uint8Array(blob)
+  return new Uint8Array(await subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12), additionalData: fileAad(threadId, senderId) }, threadKey, b.slice(12)))
+}
+
 /** Short code two people can compare (e.g. over the phone) to be sure a public key is the real one. SHA-256 of the SPKI bytes. */
 export async function fingerprint(pubB64) {
   const hex = [...new Uint8Array(await subtle.digest('SHA-256', fromB64(pubB64)))].map((b) => b.toString(16).padStart(2, '0')).join('')

@@ -1,4 +1,4 @@
-import { Router } from 'express'
+import express, { Router } from 'express'
 import crypto from 'node:crypto'
 import { q, tx, audit } from '../db.js'
 import { requireAuth, requireSchool, requireRole } from '../auth.js'
@@ -173,6 +173,27 @@ r.post('/threads/:id/messages', async (req, res) => {
   if (!has) return res.status(409).json({ error: 'You do not have this chat key. Ask another member to re-share it.' })
   const { rows } = await q('INSERT INTO chat_messages (thread_id, school_id, sender_id, iv, ciphertext) VALUES ($1,$2,$3,$4,$5) RETURNING id, created_at', [t.id, req.user.school_id, req.user.id, iv, ciphertext])
   res.status(201).json(rows[0])
+})
+
+// ---- attachments (photos, documents): ciphertext blobs, max 5 MB of file ----
+// Body = iv(12) + AES-GCM ciphertext made in the browser. The message that references the file id carries name/type/size encrypted.
+const MAX_FILE = 5 * 1024 * 1024 + 64
+r.post('/threads/:id/files', express.raw({ type: 'application/octet-stream', limit: MAX_FILE }), async (req, res) => {
+  const t = await mine(req, res); if (!t) return
+  const body = req.body
+  if (!Buffer.isBuffer(body) || body.length < 29) return res.status(400).json({ error: 'Invalid file' })
+  const has = (await q('SELECT 1 FROM chat_members WHERE thread_id=$1 AND user_id=$2 AND wrapped_key IS NOT NULL', [t.id, req.user.id])).rows.length
+  if (!has) return res.status(409).json({ error: 'You do not have this chat key. Ask another member to re-share it.' })
+  const { rows } = await q('INSERT INTO chat_files (thread_id, school_id, sender_id, data) VALUES ($1,$2,$3,$4) RETURNING id', [t.id, req.user.school_id, req.user.id, body])
+  res.status(201).json({ id: Number(rows[0].id) })
+})
+
+r.get('/threads/:id/files/:fid', async (req, res) => {
+  const t = await mine(req, res); if (!t) return
+  const fid = Number(req.params.fid)
+  const row = Number.isInteger(fid) ? (await q('SELECT data, sender_id FROM chat_files WHERE id=$1 AND thread_id=$2', [fid, t.id])).rows[0] : null
+  if (!row) return res.status(404).json({ error: 'File not found' })
+  res.set({ 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store', 'X-Sender-Id': String(row.sender_id) }).send(row.data)
 })
 
 export default r

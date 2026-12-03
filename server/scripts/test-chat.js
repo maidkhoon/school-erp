@@ -124,6 +124,23 @@ try {
   check("another teacher's key cannot unwrap the thread key", await rejects(C.unwrapThreadKey(wrongWrapped, t2.priv)))
   check('only own wrapped key is returned', (await call('GET', `/chat/threads/${tid}`, null, t1.token)).body.members.filter((m) => m.wrapped_key).length === 1)
   check('long message rejected', (await call('POST', `/chat/threads/${tid}/messages`, { iv: 'AAAAAAAAAAAAAAAA', ciphertext: 'A'.repeat(30000) }, t1.token)).status === 400)
+  // ---- attachments: encrypted in the client, ciphertext only on the server ----
+  const FILE = new TextEncoder().encode('MARKSHEET-SCAN-7c1e confidential bytes')
+  const upload = (p, bytes, id = tid) => fetch(`${base}/chat/threads/${id}/files`, { method: 'POST', headers: { 'content-type': 'application/octet-stream', authorization: `Bearer ${p.token}` }, body: bytes })
+  const encFile = await C.encryptFile(k1, tid, t1.id, FILE)
+  const up = await upload(t1, encFile)
+  const fileId = (await up.json()).id
+  check('teacher uploads an encrypted file', up.status === 201 && fileId > 0)
+  const down = async (p, fid = fileId) => fetch(`${base}/chat/threads/${tid}/files/${fid}`, { headers: { authorization: `Bearer ${p.token}` } })
+  const got = await down(p1)
+  check('parent downloads and decrypts the file', got.status === 200 && new TextDecoder().decode(await C.decryptFile(await keyOf(p1), tid, t1.id, await got.arrayBuffer())) === new TextDecoder().decode(FILE))
+  check('file cannot be attributed to another sender', await rejects(C.decryptFile(k1, tid, p1.id, encFile)))
+  check('file bytes in the database are not plaintext', !Buffer.from((await pool.query('SELECT data FROM chat_files WHERE id=$1', [fileId])).rows[0].data).toString('latin1').includes('MARKSHEET'))
+  check('plain (unencrypted-size) tiny upload rejected', (await upload(t1, new Uint8Array(5))).status === 400)
+  check('file over 5 MB rejected', [400, 413].includes((await upload(t1, new Uint8Array(5 * 1024 * 1024 + 200))).status))
+  for (const [name, p] of [['other teacher', t2], ['other student', s2], ['other-school teacher', tB], ['school admin', { token: ta }]]) {
+    check(`${name} cannot download or upload files`, [403, 404].includes((await down(p)).status) && [403, 404].includes((await upload(p, encFile)).status))
+  }
   check('after= returns only newer messages', (await call('GET', `/chat/threads/${tid}/messages?after=${rows[1].id}`, null, t1.token)).body.length === 1)
 
   // ---- outsiders: other teacher, other parent, other student, admin, other school ----

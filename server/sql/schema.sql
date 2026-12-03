@@ -412,11 +412,57 @@ CREATE TABLE IF NOT EXISTS chat_messages (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS chat_messages_thread ON chat_messages (thread_id, id);
+-- Attachments: the browser encrypts the file (AES-GCM, thread key) before upload; this is ciphertext only. Name/type/size travel inside the encrypted message.
+CREATE TABLE IF NOT EXISTS chat_files (
+  id         BIGSERIAL PRIMARY KEY,
+  thread_id  INT NOT NULL REFERENCES chat_threads(id) ON DELETE CASCADE,
+  school_id  INT NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
+  sender_id  INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  data       BYTEA NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS chat_files_thread ON chat_files (thread_id);
 CREATE INDEX IF NOT EXISTS chat_threads_student ON chat_threads (student_id);
 DO $$
 DECLARE t TEXT;
 BEGIN
-  FOREACH t IN ARRAY ARRAY['chat_threads','chat_members','chat_messages']
+  FOREACH t IN ARRAY ARRAY['chat_threads','chat_members','chat_messages','chat_files']
+  LOOP
+    EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
+    EXECUTE format('DROP POLICY IF EXISTS tenant_isolation ON %I', t);
+    EXECUTE format('CREATE POLICY tenant_isolation ON %I USING (school_id = app_school()) WITH CHECK (school_id = app_school())', t);
+  END LOOP;
+END $$;
+
+-- ===== Progress card (skills scored 0-10) =====
+-- 'school' skills are rated by the teacher, 'home' skills by the parent (a different list). Default skills are
+-- added per school on first use by routes/progress.js. Skills are deactivated, never deleted, so old cards keep their names.
+CREATE TABLE IF NOT EXISTS progress_skills (
+  id         SERIAL PRIMARY KEY,
+  school_id  INT NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
+  name       TEXT NOT NULL,
+  category   TEXT NOT NULL CHECK (category IN ('school','home')),
+  sort_order INT NOT NULL DEFAULT 0,
+  active     BOOLEAN NOT NULL DEFAULT TRUE,
+  UNIQUE (school_id, category, name)
+);
+CREATE TABLE IF NOT EXISTS progress_ratings (
+  id         SERIAL PRIMARY KEY,
+  school_id  INT NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
+  student_id INT NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+  skill_id   INT NOT NULL REFERENCES progress_skills(id) ON DELETE CASCADE,
+  term       TEXT NOT NULL CHECK (length(term) BETWEEN 1 AND 40), -- period label, e.g. 'Term 1' or 'PTM Aug 2026'
+  score      INT NOT NULL CHECK (score BETWEEN 0 AND 10),
+  notes      TEXT,
+  rated_by   INT REFERENCES users(id) ON DELETE SET NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (student_id, skill_id, term)
+);
+CREATE INDEX IF NOT EXISTS progress_ratings_student ON progress_ratings (student_id, term);
+DO $$
+DECLARE t TEXT;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['progress_skills','progress_ratings']
   LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
     EXECUTE format('DROP POLICY IF EXISTS tenant_isolation ON %I', t);

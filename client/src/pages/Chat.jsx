@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api } from '../api'
+import { api, getToken } from '../api'
 import { useAuth } from '../App'
 import * as C from '../chatCrypto'
 
@@ -10,15 +10,56 @@ export const lockChat = () => { unlocked = null }
 
 const when = (t) => new Date(t).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 
-// A reply is sent as encrypted JSON {v:1,t:text,re:{id,n,q}} so the server never sees what was quoted. Plain messages stay plain text.
-const pack = (text, re) => (re ? JSON.stringify({ v: 1, t: text, re }) : text)
+// Replies and attachments are sent as encrypted JSON {v:1,t:text,re:{id,n,q},f:{id,name,type,size}} so the server never sees
+// what was quoted or what the file is called. Plain messages stay plain text.
+const pack = (text, re, f) => (re || f ? JSON.stringify({ v: 1, t: text, ...(re ? { re } : {}), ...(f ? { f } : {}) }) : text)
 const unpack = (plain) => {
-  if (plain.startsWith('{"v":1,')) { try { const j = JSON.parse(plain); if (typeof j.t === 'string' && j.re && typeof j.re.q === 'string') return { text: j.t, re: { id: Number(j.re.id), n: String(j.re.n || ''), q: j.re.q } } } catch { /* plain text that merely looks like JSON */ } }
-  return { text: plain, re: null }
+  if (plain.startsWith('{"v":1,')) {
+    try {
+      const j = JSON.parse(plain)
+      if (typeof j.t === 'string') return {
+        text: j.t,
+        re: j.re && typeof j.re.q === 'string' ? { id: Number(j.re.id), n: String(j.re.n || ''), q: j.re.q } : null,
+        f: j.f && Number.isInteger(j.f.id) ? { id: j.f.id, name: String(j.f.name || 'file').slice(0, 120), type: String(j.f.type || ''), size: Number(j.f.size) || 0 } : null,
+      }
+    } catch { /* plain text that merely looks like JSON */ }
+  }
+  return { text: plain, re: null, f: null }
+}
+const MAX_FILE = 5 * 1024 * 1024
+const IMG = /^image\/(png|jpeg|webp|gif)$/ // only these are shown inline; everything else is a download
+const kb = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`)
+
+// Downloads + decrypts an attachment in the browser
+async function fetchFile(threadKey, threadId, f) {
+  const r = await fetch(`/api/chat/threads/${threadId}/files/${f.id}`, { headers: { Authorization: `Bearer ${getToken()}` } })
+  if (!r.ok) throw new Error('File not available')
+  return C.decryptFile(threadKey, threadId, Number(r.headers.get('X-Sender-Id')), await r.arrayBuffer())
+}
+
+function Attachment({ f, threadKey, threadId }) {
+  const [url, setUrl] = useState(null), [err, setErr] = useState(false)
+  const image = IMG.test(f.type)
+  useEffect(() => {
+    if (!image || !threadKey) return
+    let u, dead = false
+    fetchFile(threadKey, threadId, f).then((b) => { if (!dead) { u = URL.createObjectURL(new Blob([b], { type: f.type })); setUrl(u) } }).catch(() => setErr(true))
+    return () => { dead = true; if (u) URL.revokeObjectURL(u) }
+  }, [f, image, threadKey, threadId])
+  async function save() {
+    try {
+      const b = await fetchFile(threadKey, threadId, f)
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([b], { type: 'application/octet-stream' })); a.download = f.name.replace(/[\\/:*?"<>|]/g, '_'); a.click()
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000)
+    } catch { setErr(true) }
+  }
+  if (err) return <p className="mb-1 text-xs">⚠ Attachment could not be opened</p>
+  if (image) return url ? <a href={url} target="_blank" rel="noreferrer"><img src={url} alt={f.name} className="mb-1 max-h-60 rounded" /></a> : <p className="mb-1 text-xs opacity-70">Loading image…</p>
+  return <button type="button" onClick={save} className="mb-1 flex w-full items-center gap-2 rounded bg-white/30 px-2 py-1 text-left text-xs underline">📎 <span className="min-w-0 flex-1 truncate">{f.name}</span><span>{kb(f.size)}</span></button>
 }
 
 // Swipe a bubble to the right (touch) to reply; the ↩ button does the same with a mouse.
-function Bubble({ m, mine, name, onReply, jump }) {
+function Bubble({ m, mine, name, onReply, jump, threadKey, threadId }) {
   const [dx, setDx] = useState(0), start = useRef(null)
   const down = (e) => { start.current = { x: e.touches[0].clientX, y: e.touches[0].clientY, lock: false } }
   const move = (e) => {
@@ -33,7 +74,8 @@ function Bubble({ m, mine, name, onReply, jump }) {
       <div className={`max-w-[85%] rounded-xl px-3 py-1.5 text-sm ${mine ? 'bg-navy text-white' : 'bg-navy/10'}`} style={{ transform: `translateX(${dx}px)`, transition: dx ? 'none' : 'transform .15s' }}>
         {!mine && <p className="text-xs font-semibold">{name(m.sender_id)}</p>}
         {m.re && <button type="button" onClick={() => jump(m.re.id)} className={`mb-1 block w-full rounded border-l-4 px-2 py-0.5 text-left text-xs ${mine ? 'border-white/60 bg-white/15' : 'border-navy/50 bg-white/60'}`}><b>{m.re.n}</b><span className="block truncate opacity-80">{m.re.q}</span></button>}
-        <p className="whitespace-pre-wrap break-words">{m.text ?? '⚠ Could not decrypt this message'}</p>
+        {m.f && <Attachment f={m.f} threadKey={threadKey} threadId={threadId} />}
+        {(m.text || m.text == null) && <p className="whitespace-pre-wrap break-words">{m.text ?? '⚠ Could not decrypt this message'}</p>}
         <p className="text-right text-[10px] opacity-70">{when(m.created_at)}</p>
       </div>
       {m.text != null && <button type="button" aria-label="Reply" title="Reply" onClick={() => onReply(m)} className="px-1 text-navy/50 opacity-0 hover:text-navy focus:opacity-100 group-hover:opacity-100">↩</button>}
@@ -77,7 +119,7 @@ function Setup({ me, keys, onDone }) {
 }
 
 function Thread({ id, me, onBack }) {
-  const [info, setInfo] = useState(null), [msgs, setMsgs] = useState([]), [text, setText] = useState(''), [err, setErr] = useState(''), [replyTo, setReplyTo] = useState(null)
+  const [info, setInfo] = useState(null), [msgs, setMsgs] = useState([]), [text, setText] = useState(''), [err, setErr] = useState(''), [replyTo, setReplyTo] = useState(null), [file, setFile] = useState(null), [busy, setBusy] = useState(false)
   const [codes, setCodes] = useState({}) // userId -> short fingerprint
   const key = useRef(null), last = useRef(0), end = useRef(null)
   const name = (uid) => info?.members.find((m) => m.id === uid)?.name || 'Someone'
@@ -101,7 +143,7 @@ function Thread({ id, me, onBack }) {
         const rows = await api(`/chat/threads/${id}/messages${last.current ? `?after=${last.current}` : ''}`)
         if (!rows.length || stop) return
         const out = await Promise.all(rows.map(async (m) => {
-          try { return { ...m, ...unpack(await C.decryptMessage(key.current, id, m.sender_id, m)) } } catch { return { ...m, text: null, re: null } }
+          try { return { ...m, ...unpack(await C.decryptMessage(key.current, id, m.sender_id, m)) } } catch { return { ...m, text: null, re: null, f: null } }
         }))
         if (stop) return
         last.current = rows[rows.length - 1].id
@@ -117,13 +159,28 @@ function Thread({ id, me, onBack }) {
   // the poll picks the new message up (and shows it for everyone the same way)
   async function send(e) {
     e.preventDefault()
-    const t = text.trim(); if (!t || !key.current) return
-    setErr('')
+    const t = text.trim(); if ((!t && !file) || !key.current || busy) return
+    setErr(''); setBusy(true)
     try {
-      const re = replyTo && { id: replyTo.id, n: replyTo.sender_id === me.id ? 'You' : name(replyTo.sender_id), q: replyTo.text.slice(0, 120) }
-      await api(`/chat/threads/${id}/messages`, { method: 'POST', body: await C.encryptMessage(key.current, id, me.id, pack(t, re)) })
-      setText(''); setReplyTo(null)
-    } catch (x) { setErr(x.message) }
+      let f = null
+      if (file) {
+        const enc = await C.encryptFile(key.current, id, me.id, new Uint8Array(await file.arrayBuffer()))
+        const r = await fetch(`/api/chat/threads/${id}/files`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', Authorization: `Bearer ${getToken()}` }, body: enc })
+        const d = await r.json().catch(() => ({}))
+        if (!r.ok) throw new Error(d.error || 'Upload failed')
+        f = { id: d.id, name: file.name, type: file.type, size: file.size }
+      }
+      const re = replyTo && { id: replyTo.id, n: replyTo.sender_id === me.id ? 'You' : name(replyTo.sender_id), q: (replyTo.text || (replyTo.f ? `📎 ${replyTo.f.name}` : '')).slice(0, 120) }
+      await api(`/chat/threads/${id}/messages`, { method: 'POST', body: await C.encryptMessage(key.current, id, me.id, pack(t, re, f)) })
+      setText(''); setReplyTo(null); setFile(null)
+    } catch (x) { setErr(x.message) } finally { setBusy(false) }
+  }
+  function pick(e) {
+    const f = e.target.files?.[0]; e.target.value = ''
+    if (!f) return
+    if (f.size > MAX_FILE) return setErr('File is too big (max 5 MB).')
+    if (!f.size) return setErr('That file is empty.')
+    setErr(''); setFile(f)
   }
 
   // Another member lost their key (reset). Re-share only after checking their security code with them.
@@ -156,16 +213,18 @@ function Thread({ id, me, onBack }) {
           : 'They need to open Chat and set a new passphrase first.'}</p>
       ))}
       <div className="my-2 flex-1 space-y-2 overflow-y-auto" aria-live="polite">
-        {msgs.map((m) => <Bubble key={m.id} m={m} mine={m.sender_id === me.id} name={name} onReply={(x) => { setReplyTo(x); document.getElementById('msg')?.focus() }} jump={jump} />)}
+        {msgs.map((m) => <Bubble key={m.id} m={m} mine={m.sender_id === me.id} name={name} onReply={(x) => { setReplyTo(x); document.getElementById('msg')?.focus() }} jump={jump} threadKey={key.current} threadId={id} />)}
         {key.current && !msgs.length && <p className="text-sm text-navy/60">No messages yet. Say hello.</p>}
         <div ref={end} />
       </div>
       {err && <p role="alert" className="text-sm text-red-700">{err}</p>}
-      {replyTo && <div className="flex items-center gap-2 rounded-t-xl border-l-4 border-navy/50 bg-navy/5 px-3 py-1 text-xs"><p className="min-w-0 flex-1"><b>Replying to {replyTo.sender_id === me.id ? 'yourself' : name(replyTo.sender_id)}</b><span className="block truncate opacity-80">{replyTo.text}</span></p><button type="button" aria-label="Cancel reply" className="px-1 text-base" onClick={() => setReplyTo(null)}>×</button></div>}
+      {replyTo && <div className="flex items-center gap-2 rounded-t-xl border-l-4 border-navy/50 bg-navy/5 px-3 py-1 text-xs"><p className="min-w-0 flex-1"><b>Replying to {replyTo.sender_id === me.id ? 'yourself' : name(replyTo.sender_id)}</b><span className="block truncate opacity-80">{replyTo.text || (replyTo.f ? `📎 ${replyTo.f.name}` : '')}</span></p><button type="button" aria-label="Cancel reply" className="px-1 text-base" onClick={() => setReplyTo(null)}>×</button></div>}
+      {file && <p className="flex items-center gap-2 rounded bg-navy/5 px-3 py-1 text-xs">📎 <span className="min-w-0 flex-1 truncate">{file.name} ({kb(file.size)})</span><button type="button" aria-label="Remove attachment" className="px-1 text-base" onClick={() => setFile(null)}>×</button></p>}
       <form onSubmit={send} className="flex gap-2">
         <label htmlFor="msg" className="sr-only">Message</label>
+        <label className={`btn btn-alt cursor-pointer ${key.current ? '' : 'pointer-events-none opacity-50'}`} title="Attach a photo or document (max 5 MB)" aria-label="Attach file">📎<input type="file" className="sr-only" onChange={pick} accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv" disabled={!key.current} /></label>
         <input id="msg" className="inp flex-1" value={text} maxLength={4000} onChange={(e) => setText(e.target.value)} placeholder="Write a message…" disabled={!key.current} autoComplete="off" />
-        <button className="btn btn-saf" disabled={!key.current || !text.trim()}>Send</button>
+        <button className="btn btn-saf" disabled={!key.current || busy || (!text.trim() && !file)}>{busy ? '…' : 'Send'}</button>
       </form>
     </div>
   )
