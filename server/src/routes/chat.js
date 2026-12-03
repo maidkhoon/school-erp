@@ -201,7 +201,7 @@ r.get('/threads/:id/files/:fid', async (req, res) => {
 // and nothing is persisted after the NVIDIA NIM request completes.
 const nvidiaKey = () => process.env.NVIDIA_API_KEY
 const nvidiaUrl = () => process.env.NVIDIA_API_URL || 'https://integrate.api.nvidia.com/v1/chat/completions'
-const nvidiaModel = () => process.env.NVIDIA_MODEL || 'meta/llama-3.1-70b-instruct'
+const nvidiaModel = () => process.env.NVIDIA_MODEL || 'nvidia/nemotron-3.5-bolt-e4b'
 
 r.post('/threads/:id/analyze', requireRole('teacher', 'parent'), async (req, res) => {
   const t = await mine(req, res); if (!t) return
