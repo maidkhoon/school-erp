@@ -9,7 +9,7 @@ const AuthShell = ({ title, subtitle, children }) => (
   <main className="flex min-h-screen flex-col items-center justify-center px-4 py-10">
     <div className="w-full max-w-sm space-y-5">
       <div className="text-center">
-        <img src={PLATFORM.logo} alt={PLATFORM.vendor} className="mx-auto h-12 w-auto object-contain" />
+        <img src={PLATFORM.icon} alt={PLATFORM.product} className="mx-auto h-14 w-14" />
         <h1 className="mt-3 text-2xl font-bold tracking-tight text-navy">{title}</h1>
         {subtitle && <p className="mt-1 text-sm text-muted">{subtitle}</p>}
       </div>

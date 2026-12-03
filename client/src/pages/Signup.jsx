@@ -43,7 +43,7 @@ export default function Signup() {
   return (
     <main className="mx-auto max-w-md px-4 py-10">
       <div className="mb-5 text-center">
-        <img src={PLATFORM.logo} alt={PLATFORM.vendor} className="mx-auto h-12 w-auto object-contain" />
+        <img src={PLATFORM.icon} alt={PLATFORM.product} className="mx-auto h-14 w-14" />
         <h1 className="mt-3 text-2xl font-bold tracking-tight text-navy">Start a free trial</h1>
         <p className="mt-1 text-sm text-muted">Set up your school in under a minute</p>
       </div>

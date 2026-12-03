@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 320" role="img" aria-label="FTAS School ERP">
+  <g transform="translate(16 16) scale(0.5625)"><defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#16395f"/>
+      <stop offset="1" stop-color="#0f2742"/>
+    </linearGradient>
+    <linearGradient id="peak" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2dd4bf"/>
+      <stop offset="1" stop-color="#0e8a8a"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <!-- FTAS pixel squares -->
+  <rect x="372" y="92" width="34" height="34" rx="7" fill="#f2a33a"/>
+  <rect x="414" y="92" width="34" height="34" rx="7" fill="#f2a33a" opacity=".55"/>
+  <rect x="372" y="134" width="34" height="34" rx="7" fill="#f2a33a" opacity=".55"/>
+  <!-- Himalayan peaks -->
+  <path d="M104 300 L206 176 L246 222 L292 150 L408 300 Z" fill="url(#peak)"/>
+  <path d="M292 150 L268 186 L284 180 L294 196 L306 178 L318 186 Z" fill="#ffffff"/>
+  <!-- Open book -->
+  <path d="M256 334 C214 312 160 306 104 316 L104 404 C160 394 214 400 256 424 Z" fill="#ffffff"/>
+  <path d="M256 334 C298 312 352 306 408 316 L408 404 C352 394 298 400 256 424 Z" fill="#e8eef6"/>
+  <path d="M256 334 L256 424" stroke="#0f2742" stroke-width="6" stroke-linecap="round"/>
+</g>
+  <text x="340" y="178" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="128" font-weight="800" letter-spacing="-3" fill="#0f2742">School ERP</text>
+  <text x="346" y="258" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="52" font-weight="600" letter-spacing="10" fill="#0e8a8a">BY FTAS</text>
+</svg>

@@ -3,6 +3,7 @@ import { NavLink } from 'react-router-dom'
 import { PLATFORM } from '../brand'
 import PoweredBy from '../PoweredBy'
 import { useAuth } from '../App'
+import { useI18n } from '../i18n'
 import {
   IconAcademic,
   IconBell,
@@ -33,6 +34,7 @@ function buildNav(user) {
     return [
       { to: '/', label: 'Chat', icon: IconChat, end: true, group: 'Student' },
       { to: '/progress', label: 'Progress card', icon: IconChart, group: 'Student' },
+      { to: '/timetable', label: 'Timetable', icon: IconCalendarCheck, group: 'Student' },
     ]
   }
   if (r === 'accountant') {
@@ -45,6 +47,8 @@ function buildNav(user) {
       { to: '/', label: 'Attendance', icon: IconCalendarCheck, end: true, group: 'Daily' },
       { to: '/exams', label: 'Exams', icon: IconAcademic, group: 'Academics' },
       { to: '/progress', label: 'Progress', icon: IconChart, group: 'Academics' },
+      { to: '/timetable', label: 'Timetable', icon: IconCalendarCheck, group: 'Academics' },
+      { to: '/library', label: 'Library', icon: IconAcademic, group: 'Operations' },
       { to: '/chat', label: 'Private chat', icon: IconChat, group: 'Connect' },
       { to: '/notices', label: 'Notices', icon: IconBell, group: 'Connect' },
     ]
@@ -55,12 +59,17 @@ function buildNav(user) {
     { to: '/reports', label: 'Reports', icon: IconChart, group: 'Daily' },
     { to: '/notices', label: 'Notices', icon: IconBell, group: 'Daily' },
     { to: '/fees', label: 'Fees', icon: IconRupee, group: 'Finance' },
+    { to: '/payroll', label: 'Payroll', icon: IconRupee, group: 'Finance' },
     { to: '/exams', label: 'Exams', icon: IconAcademic, group: 'Academics' },
     { to: '/progress', label: 'Progress card', icon: IconChart, group: 'Academics' },
+    { to: '/timetable', label: 'Timetable', icon: IconCalendarCheck, group: 'Academics' },
+    { to: '/admissions', label: 'Admissions', icon: IconUsers, group: 'Directory' },
     { to: '/students', label: 'Students', icon: IconUsers, group: 'Directory' },
     { to: '/staff', label: 'Staff', icon: IconUsers, group: 'Directory' },
     { to: '/parents', label: 'Parents & students', icon: IconUsers, group: 'Directory' },
     { to: '/users', label: 'Teachers & logins', icon: IconUsers, group: 'Directory' },
+    { to: '/library', label: 'Library', icon: IconAcademic, group: 'Operations' },
+    { to: '/transport', label: 'Transport', icon: IconCalendarCheck, group: 'Operations' },
     { to: '/settings', label: 'School profile', icon: IconSettings, group: 'School' },
     { to: '/billing', label: 'Subscription', icon: IconRupee, group: 'School' },
   ]
@@ -68,10 +77,10 @@ function buildNav(user) {
 
 export default function Shell({ children }) {
   const { user, logout } = useAuth()
+  const { lang, setLang, t, theme, toggleTheme } = useI18n()
   const [drawer, setDrawer] = useState(false)
   const items = buildNav(user)
 
-  // Bottom bar shows up to 4 primary items + "More" if there are extra items
   const hasMore = items.length > 4
   const bottomItems = hasMore ? items.slice(0, 4) : items
   const groups = items.reduce((acc, item) => {
@@ -84,7 +93,7 @@ export default function Shell({ children }) {
   const roleLabel = user.role.replace('_', ' ')
 
   const sideLink = ({ isActive }) =>
-    `flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-medium transition ${
+    `flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium transition ${
       isActive
         ? 'bg-navy text-white shadow-xs'
         : 'text-ink hover:bg-[var(--navy-soft)]'
@@ -93,7 +102,7 @@ export default function Shell({ children }) {
   return (
     <div className="min-h-screen md:flex">
       {/* Desktop sidebar */}
-      <aside className="hidden md:flex md:w-64 md:shrink-0 md:flex-col md:border-r md:border-[var(--navy-border)] md:bg-white">
+      <aside className="hidden md:flex md:w-64 md:shrink-0 md:flex-col md:border-r md:border-[var(--navy-border)] md:bg-surface">
         <div className="flex items-center gap-3 border-b border-[var(--navy-border)] px-4 py-4">
           {user.school?.logo ? (
             <img src={user.school.logo} alt="" className="h-10 w-10 rounded-lg object-contain" />
@@ -106,17 +115,17 @@ export default function Shell({ children }) {
           </div>
         </div>
 
-        <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-4" aria-label="Main">
+        <nav className="flex-1 space-y-4 overflow-y-auto px-3 py-4" aria-label="Main">
           {Object.entries(groups).map(([group, list]) => (
             <div key={group}>
-              <p className="mb-1.5 px-3 text-[11px] font-bold uppercase tracking-wider text-muted">{group}</p>
+              <p className="mb-1 px-3 text-[11px] font-bold uppercase tracking-wider text-muted">{group}</p>
               <div className="space-y-0.5">
                 {list.map((it) => {
                   const Icon = it.icon
                   return (
                     <NavLink key={it.to} to={it.to} end={it.end} className={sideLink}>
                       <Icon className="h-4 w-4 shrink-0" />
-                      <span className="truncate">{it.label}</span>
+                      <span className="truncate">{t(it.label)}</span>
                     </NavLink>
                   )
                 })}
@@ -125,8 +134,24 @@ export default function Shell({ children }) {
           ))}
         </nav>
 
-        <div className="border-t border-[var(--navy-border)] p-3 space-y-3">
-          <button type="button" className="btn btn-alt w-full" onClick={logout}>Log out</button>
+        <div className="space-y-2.5 border-t border-[var(--navy-border)] p-3">
+          <div className="flex gap-2">
+            <button
+              type="button"
+              className="btn btn-alt flex-1 !min-h-9 !px-2 !text-xs"
+              onClick={() => setLang(lang === 'en' ? 'hi' : 'en')}
+            >
+              {lang === 'en' ? 'हिंदी' : 'English'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-alt flex-1 !min-h-9 !px-2 !text-xs"
+              onClick={toggleTheme}
+            >
+              {theme === 'dark' ? 'Light' : 'Dark'}
+            </button>
+          </div>
+          <button type="button" className="btn btn-alt w-full" onClick={logout}>{t('Log out')}</button>
           <PoweredBy compact />
         </div>
       </aside>
@@ -134,19 +159,37 @@ export default function Shell({ children }) {
       {/* Main column */}
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Mobile sticky top bar */}
-        <header className="sticky top-0 z-30 flex items-center justify-between gap-3 border-b border-[var(--navy-border)] bg-white/95 px-4 py-2.5 backdrop-blur md:hidden">
-          <div className="flex min-w-0 items-center gap-2.5">
+        <header className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-[var(--navy-border)] bg-white/95 px-3 py-2.5 backdrop-blur md:hidden">
+          <div className="flex min-w-0 items-center gap-2">
             {user.school?.logo ? (
-              <img src={user.school.logo} alt="" className="h-9 w-9 shrink-0 rounded-lg object-contain" />
+              <img src={user.school.logo} alt="" className="h-8 w-8 shrink-0 rounded-lg object-contain" />
             ) : (
-              <img src={PLATFORM.logo} alt={PLATFORM.vendor} className="h-8 w-auto shrink-0 object-contain" />
+              <img src={PLATFORM.logo} alt={PLATFORM.vendor} className="h-7 w-auto shrink-0 object-contain" />
             )}
             <div className="min-w-0">
               <h1 className="truncate text-sm font-bold text-navy">{schoolTitle}</h1>
-              <p className="truncate text-xs capitalize text-muted">{user.name} · {roleLabel}</p>
+              <p className="truncate text-[11px] capitalize text-muted">{user.name} · {roleLabel}</p>
             </div>
           </div>
-          <button type="button" className="btn btn-alt !min-h-10 !px-3 !text-xs" onClick={logout}>Log out</button>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              className="btn btn-alt !min-h-9 !px-2 !text-[11px]"
+              onClick={() => setLang(lang === 'en' ? 'hi' : 'en')}
+              aria-label="Toggle language"
+            >
+              {lang === 'en' ? 'हिं' : 'EN'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-alt !min-h-9 !px-2 !text-[11px]"
+              onClick={toggleTheme}
+              aria-label="Toggle theme"
+            >
+              {theme === 'dark' ? '☀' : '☾'}
+            </button>
+            <button type="button" className="btn btn-alt !min-h-9 !px-2.5 !text-xs" onClick={logout}>{t('Log out')}</button>
+          </div>
         </header>
 
         <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-5 pb-24 md:px-6 md:py-7 md:pb-12">
@@ -181,7 +224,7 @@ export default function Shell({ children }) {
                   <span className={`rounded-full px-3 py-0.5 ${isActive ? 'bg-[var(--navy-tint)] text-navy' : ''}`}>
                     <Icon className="h-5 w-5" />
                   </span>
-                  <span className="max-w-full truncate">{it.label}</span>
+                  <span className="max-w-full truncate">{t(it.label)}</span>
                 </>
               )}
             </NavLink>
@@ -197,7 +240,7 @@ export default function Shell({ children }) {
             <span className="rounded-full px-3 py-0.5">
               <IconMenu className="h-5 w-5" />
             </span>
-            <span>More</span>
+            <span>{t('More')}</span>
           </button>
         )}
       </nav>
@@ -208,12 +251,12 @@ export default function Shell({ children }) {
           className="fixed inset-0 z-50 flex items-end bg-black/45 md:hidden"
           role="dialog"
           aria-modal="true"
-          aria-label="All sections"
+          aria-label={t('All sections')}
           onClick={(e) => { if (e.target === e.currentTarget) setDrawer(false) }}
         >
-          <div className="max-h-[82vh] w-full overflow-y-auto rounded-t-2xl bg-white p-5 shadow-xl">
+          <div className="max-h-[82vh] w-full overflow-y-auto rounded-t-2xl bg-surface p-5 shadow-xl">
             <div className="mb-3 flex items-center justify-between">
-              <h2 className="text-base font-bold text-navy">All sections</h2>
+              <h2 className="text-base font-bold text-navy">{t('All sections')}</h2>
               <button
                 type="button"
                 onClick={() => setDrawer(false)}
@@ -245,7 +288,7 @@ export default function Shell({ children }) {
                           }
                         >
                           <Icon className="h-4 w-4 shrink-0" />
-                          <span className="truncate">{it.label}</span>
+                          <span className="truncate">{t(it.label)}</span>
                         </NavLink>
                       )
                     })}
