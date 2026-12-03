@@ -68,7 +68,10 @@ if (process.env.APP_DATABASE_URL) {
   if (!/^[a-z_][a-z0-9_]*$/i.test(role) || !pw) { console.error('APP_DATABASE_URL needs a simple role name and a password'); process.exit(1) }
   const lit = `'${pw.replace(/'/g, "''")}'`
   const exists = (await db.query('SELECT 1 FROM pg_roles WHERE rolname=$1', [role])).rows.length
-  await db.query(`${exists ? 'ALTER' : 'CREATE'} ROLE "${role}" LOGIN PASSWORD ${lit} NOSUPERUSER NOBYPASSRLS`)
+  // Managed Postgres (Neon, RDS) owners are not superusers and may not touch SUPERUSER/BYPASSRLS flags on an existing role: only set them on CREATE, and verify below.
+  await db.query(exists ? `ALTER ROLE "${role}" LOGIN PASSWORD ${lit}` : `CREATE ROLE "${role}" LOGIN PASSWORD ${lit} NOSUPERUSER NOBYPASSRLS`)
+  const fl = (await db.query('SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname=$1', [role])).rows[0]
+  if (fl.rolsuper || fl.rolbypassrls) { console.error(`Role "${role}" is superuser/bypassrls, so row-level security would NOT apply. Use a plain role name.`); process.exit(1) }
   const dbName = (await db.query('SELECT current_database() AS n')).rows[0].n
   await db.query(`
     GRANT CONNECT ON DATABASE "${dbName}" TO "${role}";
