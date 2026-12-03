@@ -10,6 +10,37 @@ export const lockChat = () => { unlocked = null }
 
 const when = (t) => new Date(t).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 
+// A reply is sent as encrypted JSON {v:1,t:text,re:{id,n,q}} so the server never sees what was quoted. Plain messages stay plain text.
+const pack = (text, re) => (re ? JSON.stringify({ v: 1, t: text, re }) : text)
+const unpack = (plain) => {
+  if (plain.startsWith('{"v":1,')) { try { const j = JSON.parse(plain); if (typeof j.t === 'string' && j.re && typeof j.re.q === 'string') return { text: j.t, re: { id: Number(j.re.id), n: String(j.re.n || ''), q: j.re.q } } } catch { /* plain text that merely looks like JSON */ } }
+  return { text: plain, re: null }
+}
+
+// Swipe a bubble to the right (touch) to reply; the ↩ button does the same with a mouse.
+function Bubble({ m, mine, name, onReply, jump }) {
+  const [dx, setDx] = useState(0), start = useRef(null)
+  const down = (e) => { start.current = { x: e.touches[0].clientX, y: e.touches[0].clientY, lock: false } }
+  const move = (e) => {
+    const s0 = start.current; if (!s0) return
+    const x = e.touches[0].clientX - s0.x, y = Math.abs(e.touches[0].clientY - s0.y)
+    if (!s0.lock && y > 12 && y > Math.abs(x)) { start.current = null; setDx(0); return } // scrolling, not swiping
+    if (x > 8) { s0.lock = true; setDx(Math.min(x, 90)) }
+  }
+  const up = () => { if (dx > 60 && m.text != null) { onReply(m); navigator.vibrate?.(10) } start.current = null; setDx(0) }
+  return (
+    <div id={`m-${m.id}`} className={`group flex items-center gap-1 rounded ${mine ? 'flex-row-reverse' : ''}`} onTouchStart={down} onTouchMove={move} onTouchEnd={up} onTouchCancel={up}>
+      <div className={`max-w-[85%] rounded-xl px-3 py-1.5 text-sm ${mine ? 'bg-navy text-white' : 'bg-navy/10'}`} style={{ transform: `translateX(${dx}px)`, transition: dx ? 'none' : 'transform .15s' }}>
+        {!mine && <p className="text-xs font-semibold">{name(m.sender_id)}</p>}
+        {m.re && <button type="button" onClick={() => jump(m.re.id)} className={`mb-1 block w-full rounded border-l-4 px-2 py-0.5 text-left text-xs ${mine ? 'border-white/60 bg-white/15' : 'border-navy/50 bg-white/60'}`}><b>{m.re.n}</b><span className="block truncate opacity-80">{m.re.q}</span></button>}
+        <p className="whitespace-pre-wrap break-words">{m.text ?? '⚠ Could not decrypt this message'}</p>
+        <p className="text-right text-[10px] opacity-70">{when(m.created_at)}</p>
+      </div>
+      {m.text != null && <button type="button" aria-label="Reply" title="Reply" onClick={() => onReply(m)} className="px-1 text-navy/50 opacity-0 hover:text-navy focus:opacity-100 group-hover:opacity-100">↩</button>}
+    </div>
+  )
+}
+
 function Setup({ me, keys, onDone }) {
   const [pass, setPass] = useState(''), [again, setAgain] = useState(''), [err, setErr] = useState(''), [busy, setBusy] = useState(false)
   const first = !keys.hasKeys
@@ -46,7 +77,7 @@ function Setup({ me, keys, onDone }) {
 }
 
 function Thread({ id, me, onBack }) {
-  const [info, setInfo] = useState(null), [msgs, setMsgs] = useState([]), [text, setText] = useState(''), [err, setErr] = useState('')
+  const [info, setInfo] = useState(null), [msgs, setMsgs] = useState([]), [text, setText] = useState(''), [err, setErr] = useState(''), [replyTo, setReplyTo] = useState(null)
   const [codes, setCodes] = useState({}) // userId -> short fingerprint
   const key = useRef(null), last = useRef(0), end = useRef(null)
   const name = (uid) => info?.members.find((m) => m.id === uid)?.name || 'Someone'
@@ -70,7 +101,7 @@ function Thread({ id, me, onBack }) {
         const rows = await api(`/chat/threads/${id}/messages${last.current ? `?after=${last.current}` : ''}`)
         if (!rows.length || stop) return
         const out = await Promise.all(rows.map(async (m) => {
-          try { return { ...m, text: await C.decryptMessage(key.current, id, m.sender_id, m) } } catch { return { ...m, text: null } }
+          try { return { ...m, ...unpack(await C.decryptMessage(key.current, id, m.sender_id, m)) } } catch { return { ...m, text: null, re: null } }
         }))
         if (stop) return
         last.current = rows[rows.length - 1].id
@@ -89,8 +120,9 @@ function Thread({ id, me, onBack }) {
     const t = text.trim(); if (!t || !key.current) return
     setErr('')
     try {
-      await api(`/chat/threads/${id}/messages`, { method: 'POST', body: await C.encryptMessage(key.current, id, me.id, t) })
-      setText('')
+      const re = replyTo && { id: replyTo.id, n: replyTo.sender_id === me.id ? 'You' : name(replyTo.sender_id), q: replyTo.text.slice(0, 120) }
+      await api(`/chat/threads/${id}/messages`, { method: 'POST', body: await C.encryptMessage(key.current, id, me.id, pack(t, re)) })
+      setText(''); setReplyTo(null)
     } catch (x) { setErr(x.message) }
   }
 
@@ -103,6 +135,8 @@ function Thread({ id, me, onBack }) {
       loadInfo()
     } catch (x) { setErr(x.message) }
   }
+
+  const jump = (mid) => { const el = document.getElementById(`m-${mid}`); if (el) { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); el.classList.add('bg-amber-100'); setTimeout(() => el.classList.remove('bg-amber-100'), 1200) } }
 
   if (!info) return <p className="card text-sm">{err || 'Loading…'}</p>
   const lost = info.members.filter((m) => !m.has_key)
@@ -122,17 +156,12 @@ function Thread({ id, me, onBack }) {
           : 'They need to open Chat and set a new passphrase first.'}</p>
       ))}
       <div className="my-2 flex-1 space-y-2 overflow-y-auto" aria-live="polite">
-        {msgs.map((m) => (
-          <div key={m.id} className={`max-w-[85%] rounded-xl px-3 py-1.5 text-sm ${m.sender_id === me.id ? 'ml-auto bg-navy text-white' : 'bg-navy/10'}`}>
-            {m.sender_id !== me.id && <p className="text-xs font-semibold">{name(m.sender_id)}</p>}
-            <p className="whitespace-pre-wrap break-words">{m.text ?? '⚠ Could not decrypt this message'}</p>
-            <p className="text-right text-[10px] opacity-70">{when(m.created_at)}</p>
-          </div>
-        ))}
+        {msgs.map((m) => <Bubble key={m.id} m={m} mine={m.sender_id === me.id} name={name} onReply={(x) => { setReplyTo(x); document.getElementById('msg')?.focus() }} jump={jump} />)}
         {key.current && !msgs.length && <p className="text-sm text-navy/60">No messages yet. Say hello.</p>}
         <div ref={end} />
       </div>
       {err && <p role="alert" className="text-sm text-red-700">{err}</p>}
+      {replyTo && <div className="flex items-center gap-2 rounded-t-xl border-l-4 border-navy/50 bg-navy/5 px-3 py-1 text-xs"><p className="min-w-0 flex-1"><b>Replying to {replyTo.sender_id === me.id ? 'yourself' : name(replyTo.sender_id)}</b><span className="block truncate opacity-80">{replyTo.text}</span></p><button type="button" aria-label="Cancel reply" className="px-1 text-base" onClick={() => setReplyTo(null)}>×</button></div>}
       <form onSubmit={send} className="flex gap-2">
         <label htmlFor="msg" className="sr-only">Message</label>
         <input id="msg" className="inp flex-1" value={text} maxLength={4000} onChange={(e) => setText(e.target.value)} placeholder="Write a message…" disabled={!key.current} autoComplete="off" />
