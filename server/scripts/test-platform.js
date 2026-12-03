@@ -57,9 +57,29 @@ try {
   check('history lists both payments, newest first', hist.length === 2 && hist[0].amount === 499 && hist[1].note === 'UPI ref 123')
   check('payment on missing school is 404', (await call('POST', '/platform/schools/999999/payments', { amount: 1, months: 1 }, owner)).status === 404)
 
+  // ---- owner resets a school admin's password ----
+  const adminId = (await q("SELECT id FROM users WHERE school_id=$1 AND username='boss'", [s.id])).rows[0].id
+  const teachId = (await q("SELECT id FROM users WHERE school_id=$1 AND username='teach'", [s.id])).rows[0].id
+  const rpath = `/platform/schools/${s.id}/admins/${adminId}/password`
+  check('school admin cannot list admins', (await call('GET', `/platform/schools/${s.id}/admins`, null, ta)).status === 403)
+  check('school admin cannot reset passwords', (await call('POST', rpath, { password: 'hacked-pass-1' }, ta)).status === 403)
+  const adm = (await call('GET', `/platform/schools/${s.id}/admins`, null, owner)).body
+  check('owner lists only the school admins', adm.length === 1 && adm[0].username === 'boss' && !JSON.stringify(adm).includes('hash'))
+  check('short password rejected', (await call('POST', rpath, { password: 'short' }, owner)).status === 400)
+  check('teacher cannot be reset here', (await call('POST', `/platform/schools/${s.id}/admins/${teachId}/password`, { password: 'new-pass-1234' }, owner)).status === 404)
+  check('admin of another school is 404', (await call('POST', `/platform/schools/999999/admins/${adminId}/password`, { password: 'new-pass-1234' }, owner)).status === 404)
+  await q("INSERT INTO password_resets (token_hash, user_id, expires_at) VALUES ('platform-test-tok',$1, now() + interval '1 hour')", [adminId])
+  await q("UPDATE users SET pw_changed_at = now() - interval '1 minute' WHERE id=$1", [adminId])
+  check('owner resets admin password', (await call('POST', rpath, { password: 'new-pass-1234' }, owner)).status === 200)
+  check('old password no longer works', !(await login(code, 'boss', 'password-123')))
+  check('new password works', !!(await login(code, 'boss', 'new-pass-1234')))
+  check('admin old session is signed out', (await call('GET', '/auth/me', null, ta)).status === 401)
+  check('pending reset links are deleted', (await q('SELECT 1 FROM password_resets WHERE user_id=$1', [adminId])).rows.length === 0)
+  check('reset is audited', (await q("SELECT 1 FROM audit_log WHERE action='user.password_reset_by_owner' AND entity_id=$1", [String(adminId)])).rows.length === 1)
+
   // ---- data export ----
   check('teacher cannot export', (await call('GET', '/export', null, tt)).status === 403)
-  const ex = await call('GET', '/export', null, ta)
+  const ex = await call('GET', '/export', null, await login(code, 'boss', 'new-pass-1234'))
   check('admin export works', ex.status === 200 && ex.body.school.slug === code && Array.isArray(ex.body.students))
   check('export lists users without password hashes', ex.body.users.length === 2 && !JSON.stringify(ex.body).includes('password_hash'))
   check('export is a download', /attachment/.test(ex.headers.get('content-disposition') || ''))

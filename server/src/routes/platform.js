@@ -150,6 +150,21 @@ platformRouter.get('/schools/:id/payments', async (req, res) => {
   res.json((await q('SELECT id, amount::float8 AS amount, months, plan_id, paid_on, note, valid_to FROM school_payments WHERE school_id=$1 ORDER BY paid_on DESC, id DESC', [Number(req.params.id)])).rows)
 })
 
+// Platform owner: list a school's admin logins, and reset one admin's password (signs them out everywhere, kills reset links)
+platformRouter.get('/schools/:id/admins', async (req, res) => {
+  res.json((await q("SELECT id, name, username, email, active FROM users WHERE school_id=$1 AND role='admin' ORDER BY id", [Number(req.params.id)])).rows)
+})
+platformRouter.post('/schools/:id/admins/:userId/password', async (req, res) => {
+  const sid = Number(req.params.id), uid = Number(req.params.userId)
+  const { password } = req.body || {}
+  if (typeof password !== 'string' || password.length < 8 || password.length > 200) return res.status(400).json({ error: 'Password must be 8+ characters' })
+  const out = await q("UPDATE users SET password_hash=$3, pw_changed_at=now() WHERE id=$1 AND school_id=$2 AND role='admin'", [uid, sid, await bcrypt.hash(password, 10)])
+  if (!out.rowCount) return res.status(404).json({ error: 'Admin not found in this school' })
+  await q('DELETE FROM password_resets WHERE user_id=$1', [uid])
+  audit(req, 'user.password_reset_by_owner', 'user', uid, { schoolId: sid })
+  res.json({ ok: true })
+})
+
 // Change plan, suspend/activate, or set the paid-until date (null = no expiry)
 platformRouter.patch('/schools/:id', async (req, res) => {
   const id = Number(req.params.id)

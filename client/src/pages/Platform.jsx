@@ -60,6 +60,28 @@ export default function Platform() {
     setHistory({ id, rows: await api(`/platform/schools/${id}/payments`) })
   }
 
+  // Reset a school admin's password: panel lists that school's admins; owner types a password or generates one (shown once)
+  const [rp, setRp] = useState(null) // { schoolId, admins, userId, password, done }
+  async function openReset(s) {
+    if (rp?.schoolId === s.id) return setRp(null)
+    try {
+      const admins = await api(`/platform/schools/${s.id}/admins`)
+      setRp({ schoolId: s.id, admins, userId: admins[0]?.id ?? '', password: '', done: null })
+    } catch (e) { setMsg({ err: true, text: e.message }) }
+  }
+  function genPassword() {
+    const chars = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+    const b = crypto.getRandomValues(new Uint8Array(12))
+    setRp((r) => ({ ...r, password: Array.from(b, (x) => chars[x % chars.length]).join('') }))
+  }
+  async function submitReset(e) {
+    e.preventDefault()
+    try {
+      await api(`/platform/schools/${rp.schoolId}/admins/${rp.userId}/password`, { method: 'POST', body: { password: rp.password } })
+      setRp((r) => ({ ...r, done: r.password, password: '' }))
+    } catch (x) { setMsg({ err: true, text: x.message }) }
+  }
+
   return (
     <div className="space-y-4">
       <div className="card">
@@ -118,7 +140,21 @@ export default function Platform() {
             </button>
             <button className="btn btn-saf" onClick={() => recordPayment(s)}>Record payment</button>
             <button className="btn btn-alt" onClick={() => toggleHistory(s.id)}>{history?.id === s.id ? 'Hide payments' : 'Payments'}</button>
+            <button className="btn btn-alt" onClick={() => openReset(s)}>{rp?.schoolId === s.id ? 'Close reset' : 'Reset admin password'}</button>
           </div>
+          {rp?.schoolId === s.id && (rp.admins.length ? (
+            <form onSubmit={submitReset} className="flex flex-wrap items-end gap-3 rounded border border-navy/15 p-3 text-sm" aria-label={`Reset admin password for ${s.name}`}>
+              <div><label htmlFor={`ra${s.id}`} className="font-semibold">Admin</label>
+                <select id={`ra${s.id}`} className="inp mt-1" value={rp.userId} onChange={(e) => setRp({ ...rp, userId: Number(e.target.value), done: null })}>
+                  {rp.admins.map((a) => <option key={a.id} value={a.id}>{a.name} ({a.username}){a.active ? '' : ' - disabled'}</option>)}
+                </select></div>
+              <div><label htmlFor={`rn${s.id}`} className="font-semibold">New password (8+ chars)</label>
+                <input id={`rn${s.id}`} className="inp mt-1" minLength={8} required autoComplete="off" value={rp.password} onChange={(e) => setRp({ ...rp, password: e.target.value })} /></div>
+              <button type="button" className="btn btn-alt" onClick={genPassword}>Generate</button>
+              <button className="btn btn-saf">Set password</button>
+              {rp.done && <p role="status" className="w-full text-forest">Password changed; that admin is signed out everywhere. New password (shown once, share it safely): <strong className="select-all font-mono">{rp.done}</strong></p>}
+            </form>
+          ) : <p className="text-sm text-navy/70">This school has no admin login.</p>)}
           {history?.id === s.id && (history.rows.length ? (
             <table className="w-full text-sm"><tbody>{history.rows.map((p) => (
               <tr key={p.id}><td>{p.paid_on}</td><td>₹{p.amount.toLocaleString('en-IN')}</td><td>{p.months} mo · {p.plan_id}</td><td>until {when(p.valid_to)}</td><td className="text-navy/60">{p.note}</td></tr>
