@@ -186,6 +186,12 @@ try {
   check('disabled student login cannot use chat', (await call('GET', '/chat/threads', null, s1.token)).status === 401)
   check('thread unusable while student login is disabled', (await call('GET', `/chat/threads/${tid}/messages`, null, t1.token)).status === 404)
 
+  // ---- AI analyze role gate (student blocked with 403; teacher/parent allowed) ----
+  await call('PUT', `/auth/users/${s1.id}`, { active: true }, ta)
+  check('student blocked from AI analyze', (await call('POST', `/chat/threads/${tid}/analyze`, { messages: [{ sender: 'T', text: 'hi' }] }, s1.token)).status === 403)
+  const aiTeach = await call('POST', `/chat/threads/${tid}/analyze`, { messages: [{ sender: 'T', text: 'hi' }] }, t1.token)
+  check('teacher reaches AI analyze (503 if key unset, 200/400 otherwise)', [200, 400, 502, 503].includes(aiTeach.status))
+
   console.log(`\nAll ${passed} chat checks passed`)
 } finally {
   await q('DELETE FROM schools WHERE slug = ANY($1)', [[A, B]])

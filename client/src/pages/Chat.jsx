@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, getToken } from '../api'
 import { useAuth } from '../App'
+import { useI18n } from '../i18n'
 import * as C from '../chatCrypto'
-import { Alert, Badge, ConfirmModal, EmptyState, Field, Skeleton } from '../components/ui'
+import { Alert, Badge, ConfirmModal, EmptyState, Field, Modal, Skeleton } from '../components/ui'
 import { IconLock } from '../components/Icons'
 
 // Private chat: teacher + parent + student, end-to-end encrypted in this browser (see chatCrypto.js).
@@ -199,10 +200,17 @@ function Setup({ me, keys, onDone }) {
 }
 
 function Thread({ id, me, onBack }) {
+  const { lang } = useI18n()
   const [info, setInfo] = useState(null), [msgs, setMsgs] = useState([]), [text, setText] = useState(''), [err, setErr] = useState(''), [replyTo, setReplyTo] = useState(null), [file, setFile] = useState(null), [busy, setBusy] = useState(false)
   const [tag, setTag] = useState(me.role === 'student' ? 'none' : 'auto'), [filter, setFilter] = useState('all')
   const [codes, setCodes] = useState({})
   const [reshareTarget, setReshareTarget] = useState(null)
+  const [aiOpen, setAiOpen] = useState(false)
+  const [aiFocus, setAiFocus] = useState('summary')
+  const [aiLang, setAiLang] = useState(lang)
+  const [aiBusy, setAiBusy] = useState(false)
+  const [aiOut, setAiOut] = useState(null)
+  const [aiErr, setAiErr] = useState('')
   const key = useRef(null), last = useRef(0), end = useRef(null)
   const name = (uid) => info?.members.find((m) => m.id === uid)?.name || 'Someone'
 
@@ -285,6 +293,26 @@ function Thread({ id, me, onBack }) {
   }
   const jump = (mid) => { const el = document.getElementById(`m-${mid}`); if (el) { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); el.classList.add('bg-amber-100'); setTimeout(() => el.classList.remove('bg-amber-100'), 1200) } }
 
+  async function runAi() {
+    const payload = shown
+      .filter((m) => typeof m.text === 'string' && m.text.trim())
+      .map((m) => ({
+        sender: m.sender_id === me.id ? `${me.name} (${me.role})` : name(m.sender_id),
+        tag: tagOf(m) ? TAGS[tagOf(m)].replace(/^\S+\s/, '') : '',
+        time: when(m.created_at),
+        text: m.text,
+      }))
+    if (!payload.length) return setAiErr('No readable text messages in this view to analyze.')
+    setAiBusy(true); setAiErr(''); setAiOut(null)
+    try {
+      setAiOut(await api(`/chat/threads/${id}/analyze`, { method: 'POST', body: { messages: payload, lang: aiLang, focus: aiFocus } }))
+    } catch (x) {
+      setAiErr(x.message)
+    } finally {
+      setAiBusy(false)
+    }
+  }
+
   if (!info) return err ? <Alert msg={{ err: true, text: err }} /> : <Skeleton rows={5} />
   const lost = info.members.filter((m) => !m.has_key)
   return (
@@ -301,13 +329,24 @@ function Thread({ id, me, onBack }) {
             <span>End-to-end encrypted · {info.members.map((m) => m.name).join(', ')}</span>
           </p>
         </div>
-        <details className="text-xs text-muted">
-          <summary className="cursor-pointer font-medium text-navy">Security codes</summary>
-          <ul className="mt-1.5 space-y-0.5 rounded-lg bg-surface-2 p-2">
-            {info.members.map((m) => <li key={m.id}>{m.name}: <code className="font-mono">{codes[m.id] || 'no keys'}</code></li>)}
-          </ul>
-          <p className="mt-1 max-w-xs">Compare these with the other person by phone to verify encryption keys.</p>
-        </details>
+        <div className="flex flex-wrap items-center gap-2">
+          {me.role !== 'student' && key.current && (
+            <button
+              type="button"
+              className="btn btn-alt !min-h-9 !px-3 !text-xs"
+              onClick={() => { setAiErr(''); setAiOpen(true) }}
+            >
+              ✨ AI Analyze
+            </button>
+          )}
+          <details className="text-xs text-muted">
+            <summary className="cursor-pointer font-medium text-navy">Security codes</summary>
+            <ul className="mt-1.5 space-y-0.5 rounded-lg bg-surface-2 p-2">
+              {info.members.map((m) => <li key={m.id}>{m.name}: <code className="font-mono">{codes[m.id] || 'no keys'}</code></li>)}
+            </ul>
+            <p className="mt-1 max-w-xs">Compare these with the other person by phone to verify encryption keys.</p>
+          </details>
+        </div>
       </div>
 
       {!key.current && (
@@ -414,6 +453,55 @@ function Thread({ id, me, onBack }) {
         message={reshareTarget ? `Their new security code is: ${codes[reshareTarget.id]}. Only continue if ${reshareTarget.name} reads you the same code.` : ''}
         confirmLabel="Re-share key"
       />
+
+      {me.role !== 'student' && (
+        <Modal open={aiOpen} onClose={() => setAiOpen(false)} title="AI Progress Analysis (NVIDIA)" maxWidth="max-w-lg">
+          <div className="space-y-4">
+            <p className="rounded-xl bg-surface-2 p-3 text-xs text-muted">
+              <strong className="text-ink">Privacy:</strong> Your chat stays end-to-end encrypted. Only the currently visible messages ({shown.filter((m) => m.text).length}) are sent once to NVIDIA AI when you click Analyze — nothing is saved on the server.
+            </p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field id="ai-focus" label="Analysis focus">
+                <select id="ai-focus" className="inp" value={aiFocus} onChange={(e) => setAiFocus(e.target.value)}>
+                  <option value="summary">Overall progress summary</option>
+                  <option value="homework">Homework &amp; pending tasks</option>
+                  <option value="progress">Test / exam performance</option>
+                  {me.role === 'teacher' && <option value="reply">Suggest polite reply</option>}
+                </select>
+              </Field>
+              <Field id="ai-lang" label="Output language">
+                <select id="ai-lang" className="inp" value={aiLang} onChange={(e) => setAiLang(e.target.value)}>
+                  <option value="en">English</option>
+                  <option value="hi">हिंदी (Hindi)</option>
+                </select>
+              </Field>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button type="button" className="btn btn-saf" disabled={aiBusy} onClick={runAi}>
+                {aiBusy ? 'Analyzing…' : 'Analyze conversation'}
+              </button>
+              {aiOut?.summary && (
+                <button
+                  type="button"
+                  className="btn btn-alt"
+                  onClick={() => navigator.clipboard?.writeText(aiOut.summary)}
+                >
+                  Copy
+                </button>
+              )}
+            </div>
+
+            {aiErr && <Alert msg={{ err: true, text: aiErr }} />}
+            {aiOut?.summary && (
+              <div className="max-h-72 overflow-y-auto rounded-xl border border-[var(--navy-border)] bg-surface-2/60 p-3.5 text-sm whitespace-pre-wrap text-ink">
+                {aiOut.summary}
+                <p className="mt-2 text-[11px] text-muted">Model: {aiOut.model}</p>
+              </div>
+            )}
+          </div>
+        </Modal>
+      )}
     </div>
   )
 }

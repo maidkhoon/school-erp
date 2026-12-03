@@ -196,4 +196,80 @@ r.get('/threads/:id/files/:fid', async (req, res) => {
   res.set({ 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store', 'X-Sender-Id': String(row.sender_id) }).send(row.data)
 })
 
+// ---- Opt-in NVIDIA NIM AI analysis of decrypted thread messages (teachers & parents only; students blocked) ----
+// The server never reads stored ciphertext; the browser sends decrypted text only when a teacher/parent clicks "AI Analyze",
+// and nothing is persisted after the NVIDIA NIM request completes.
+const nvidiaKey = () => process.env.NVIDIA_API_KEY
+const nvidiaUrl = () => process.env.NVIDIA_API_URL || 'https://integrate.api.nvidia.com/v1/chat/completions'
+const nvidiaModel = () => process.env.NVIDIA_MODEL || 'meta/llama-3.1-70b-instruct'
+
+r.post('/threads/:id/analyze', requireRole('teacher', 'parent'), async (req, res) => {
+  const t = await mine(req, res); if (!t) return
+  if (!nvidiaKey()) {
+    return res.status(503).json({ error: 'NVIDIA AI is not configured yet. Set NVIDIA_API_KEY on the server.' })
+  }
+  const { messages, lang = 'en', focus = 'summary' } = req.body || {}
+  if (!Array.isArray(messages) || !messages.length) {
+    return res.status(400).json({ error: 'No messages to analyze yet.' })
+  }
+  const cleanMsgs = messages
+    .slice(-120)
+    .map((m) => ({
+      sender: String(m?.sender || 'Member').slice(0, 60),
+      tag: m?.tag ? String(m.tag).slice(0, 30) : '',
+      time: String(m?.time || '').slice(0, 30),
+      text: String(m?.text || '').trim().slice(0, 1000),
+    }))
+    .filter((m) => m.text)
+  if (!cleanMsgs.length) return res.status(400).json({ error: 'No text messages found to analyze.' })
+
+  const st = (await q('SELECT s.name, c.name AS class_name, c.section FROM students s LEFT JOIN classes c ON c.id=s.class_id WHERE s.id=$1', [t.student_id])).rows[0]
+  const studentLabel = st ? `${st.name} (${[st.class_name, st.section].filter(Boolean).join(' ')})` : 'this student'
+  const outLang = lang === 'hi' ? 'Hindi (simple Devanagari)' : 'clear, simple English'
+  const focusHint =
+    focus === 'homework' ? 'Focus specifically on homework, assignments, pending tasks, and submission consistency.' :
+    focus === 'progress' ? 'Focus specifically on test/exam scores, academic progress, strengths, and weak areas.' :
+    focus === 'reply' && req.user.role === 'teacher' ? 'Summarize the current situation briefly and draft a warm, constructive reply the teacher can send to the parent.' :
+    'Provide a balanced analysis covering: 1) Overall Summary, 2) Strengths & Progress, 3) Areas Needing Attention / Homework, and 4) Suggested Next Steps.'
+
+  const transcript = cleanMsgs
+    .map((m) => `[${m.time}] ${m.sender}${m.tag ? ` (${m.tag})` : ''}: ${m.text}`)
+    .join('\n')
+
+  try {
+    const resp = await fetch(nvidiaUrl(), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${nvidiaKey()}`,
+      },
+      body: JSON.stringify({
+        model: nvidiaModel(),
+        temperature: 0.3,
+        max_tokens: 700,
+        messages: [
+          {
+            role: 'system',
+            content: `You are a helpful school academic counselor assisting a ${req.user.role} in an Indian school. Analyze the conversation about ${studentLabel}. Respond in ${outLang}. Be concise, respectful, factual, and never invent marks or facts not present in the messages.`,
+          },
+          {
+            role: 'user',
+            content: `${focusHint}\n\nConversation:\n${transcript}`,
+          },
+        ],
+      }),
+      signal: AbortSignal.timeout(25000),
+    })
+    const data = await resp.json().catch(() => ({}))
+    const summary = data?.choices?.[0]?.message?.content?.trim()
+    if (!resp.ok || !summary) {
+      return res.status(502).json({ error: data?.error?.message || 'NVIDIA AI could not analyze right now. Try again.' })
+    }
+    audit(req, 'chat.ai_analyze', 'chat_thread', t.id, { count: cleanMsgs.length, focus, lang })
+    res.json({ summary, model: data.model || nvidiaModel() })
+  } catch (e) {
+    res.status(502).json({ error: e.name === 'TimeoutError' ? 'NVIDIA AI took too long to respond. Try again.' : 'Could not reach NVIDIA AI service.' })
+  }
+})
+
 export default r
