@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api'
+import { PLATFORM } from '../brand'
+import PoweredBy from '../PoweredBy'
 
 export default function Signup() {
   const [err, setErr] = useState('')
@@ -36,6 +38,7 @@ export default function Signup() {
   return (
     <main className="mx-auto mt-10 max-w-sm px-4 pb-10">
       <form onSubmit={submit} className="card space-y-4" aria-labelledby="t">
+        <img src={PLATFORM.logo} alt={PLATFORM.vendor} className="mx-auto h-12 w-auto" />
         <h1 id="t" className="font-serif text-2xl text-navy">Start a free trial</h1>
         <div><label htmlFor="schoolName" className="text-sm font-semibold">School name</label><input id="schoolName" name="schoolName" className="inp mt-1" required /></div>
         <div>

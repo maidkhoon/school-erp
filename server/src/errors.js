@@ -20,7 +20,7 @@ export async function logError(source, err, ctx = {}) {
        RETURNING (xmax = 0) AS fresh`,
       [fp, source, message, stack, cut(ctx.path, 300), ctx.userId ?? null, ctx.schoolId ?? null])
     if (rows[0].fresh && process.env.ALERT_EMAIL) {
-      sendMail({ to: process.env.ALERT_EMAIL, subject: `[School ERP] new ${source} error: ${message.slice(0, 80)}`, text: `${message}\n\nWhere: ${ctx.path || '-'}\n\n${stack || ''}` })
+      sendMail({ to: process.env.ALERT_EMAIL, subject: `[FTAS School ERP] new ${source} error: ${message.slice(0, 80)}`, text: `${message}\n\nWhere: ${ctx.path || '-'}\n\n${stack || ''}` })
         .catch((e) => console.error('alert email failed:', e.message))
     }
   } catch (e) { console.error('could not record error:', e.message) }

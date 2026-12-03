@@ -53,7 +53,7 @@ r.post('/forgot', async (req, res) => {
   await q("INSERT INTO password_resets (token_hash, user_id, expires_at) VALUES ($1,$2, now() + interval '1 hour')", [sha(token), u.id])
   const link = `${process.env.APP_URL || 'http://localhost:5173'}/reset?token=${token}`
   // not awaited: a slow mail server must not make "account exists" visible through response time
-  sendMail({ to: u.email, subject: 'Reset your School ERP password', text: `Hello ${u.name},\n\nOpen this link to choose a new password (valid for one hour):\n${link}\n\nIf you did not ask for this, ignore this email; your password stays the same.` })
+  sendMail({ to: u.email, subject: 'Reset your FTAS School ERP password', text: `Hello ${u.name},\n\nOpen this link to choose a new password (valid for one hour):\n${link}\n\nIf you did not ask for this, ignore this email; your password stays the same.` })
     .catch((e) => console.error('reset email failed:', e.message))
   reply()
 })

@@ -1,5 +1,7 @@
 import { createContext, useContext, useEffect, useState } from 'react'
 import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
+import { PLATFORM } from './brand'
+import PoweredBy from './PoweredBy'
 import { api, getToken, setToken, setSchoolName, setBranding } from './api'
 import Login from './pages/Login'
 import Signup from './pages/Signup'
@@ -33,9 +35,9 @@ function Shell({ children }) {
     <div className="mx-auto max-w-5xl px-4 pb-16">
       <header className="flex flex-wrap items-center justify-between gap-3 py-4">
         <div className="flex items-center gap-3">
-          {user.school?.logo && <img src={user.school.logo} alt="" className="h-12 w-12 rounded object-contain" />}
+          {user.school?.logo ? <img src={user.school.logo} alt="" className="h-12 w-12 rounded object-contain" /> : !user.school && <img src={PLATFORM.logo} alt={PLATFORM.vendor} className="h-10 w-auto" />}
           <div>
-          <h1 className="font-serif text-xl font-semibold text-navy">{user.school ? `${user.school.name} · Attendance` : 'School ERP · Platform'}</h1>
+          <h1 className="font-serif text-xl font-semibold text-navy">{user.school ? `${user.school.name} · Attendance` : `${PLATFORM.product} · Platform`}</h1>
           <p className="text-xs text-navy/60">{user.name} ({user.role.replace('_', ' ')})</p>
           </div>
         </div>
@@ -59,6 +61,7 @@ function Shell({ children }) {
         {admin && <NavLink to="/billing" className={link}>Subscription</NavLink>}
       </nav>
       {children}
+      <PoweredBy />
     </div>
   )
 }
@@ -69,7 +72,7 @@ export default function App() {
   const nav = useNavigate()
   const { pathname } = useLocation()
 
-  const adopt = (u) => { setSchoolName(u.school?.name); setBranding(u.school); setUser(u) }
+  const adopt = (u) => { document.title = u.school?.name ? `${u.school.name} · ${PLATFORM.product}` : `${PLATFORM.product} by ${PLATFORM.vendor}`; setSchoolName(u.school?.name); setBranding(u.school); setUser(u) }
   const reload = () => api('/auth/me').then((d) => adopt(d.user))
 
   useEffect(() => {

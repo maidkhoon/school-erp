@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api'
+import { PLATFORM } from '../brand'
+import PoweredBy from '../PoweredBy'
 
 const KEY = 'erp_school_code'
 const saved = () => { try { return localStorage.getItem(KEY) || '' } catch { return '' } }
@@ -29,7 +31,8 @@ export default function Login({ onLogin }) {
   return (
     <main className="mx-auto mt-16 max-w-sm px-4">
       <form onSubmit={submit} className="card space-y-4" aria-labelledby="t">
-        <h1 id="t" className="font-serif text-2xl text-navy">School ERP</h1>
+        <img src={PLATFORM.logo} alt={PLATFORM.vendor} className="mx-auto h-14 w-auto" />
+        <h1 id="t" className="text-center font-serif text-2xl text-navy">{PLATFORM.product}</h1>
         <p className="text-sm text-navy/70">Login (staff and parents)</p>
         <div>
           <label htmlFor="school" className="text-sm font-semibold">School code</label>
@@ -49,6 +52,7 @@ export default function Login({ onLogin }) {
         <p className="text-center text-sm"><Link to="/forgot" className="underline">Forgot password?</Link></p>
         <p className="text-center text-sm">New school? <Link to="/signup" className="underline">Start a free trial</Link></p>
       </form>
+      <PoweredBy />
     </main>
   )
 }
