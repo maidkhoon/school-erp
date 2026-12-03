@@ -1,0 +1,215 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { api } from '../api'
+import { useAuth } from '../App'
+import * as C from '../chatCrypto'
+
+// Private chat: teacher + parent + student, end-to-end encrypted in this browser (see chatCrypto.js).
+// The unlocked private key lives only in this variable (memory): a page reload asks for the chat passphrase again.
+let unlocked = null // { userId, privateKey }
+export const lockChat = () => { unlocked = null }
+
+const when = (t) => new Date(t).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+
+function Setup({ me, keys, onDone }) {
+  const [pass, setPass] = useState(''), [again, setAgain] = useState(''), [err, setErr] = useState(''), [busy, setBusy] = useState(false)
+  const first = !keys.hasKeys
+  async function submit(e) {
+    e.preventDefault(); setErr('')
+    if (first && (pass.length < 10 || pass !== again)) return setErr('Use 10+ characters, typed the same twice.')
+    setBusy(true)
+    try {
+      if (first) {
+        const id = await C.createIdentity(pass)
+        await api('/chat/keys', { method: 'PUT', body: { pub: id.pub, wrapped: id.wrapped, salt: id.salt } })
+        unlocked = { userId: me.id, privateKey: id.privateKey }
+      } else unlocked = { userId: me.id, privateKey: await C.unlockIdentity(keys, pass) }
+      onDone()
+    } catch (x) { setErr(x.message) } finally { setBusy(false) }
+  }
+  async function forgot() {
+    if (!confirm('Reset chat keys? You will NOT be able to read old messages until another person in the chat re-shares the key with you. Nobody can recover your passphrase.')) return
+    await api('/chat/keys/reset', { method: 'POST' }); onDone(true)
+  }
+  return (
+    <form onSubmit={submit} className="card mx-auto max-w-md space-y-3" aria-label="Chat passphrase">
+      <h2 className="font-serif text-lg text-navy">{first ? 'Set up private chat' : 'Unlock private chat'}</h2>
+      <p className="text-sm text-navy/70">{first
+        ? 'Messages are locked with a key that only exists on your devices. Choose a chat passphrase (different from your login password). Nobody, not even the school or the software owner, can recover it or read your chats.'
+        : 'Enter your chat passphrase to read your messages.'}</p>
+      <div><label htmlFor="cp" className="text-sm font-semibold">Chat passphrase</label><input id="cp" type="password" className="inp mt-1" value={pass} onChange={(e) => setPass(e.target.value)} autoComplete={first ? 'new-password' : 'current-password'} required /></div>
+      {first && <div><label htmlFor="cp2" className="text-sm font-semibold">Type it again</label><input id="cp2" type="password" className="inp mt-1" value={again} onChange={(e) => setAgain(e.target.value)} autoComplete="new-password" required /></div>}
+      {err && <p role="alert" className="text-sm text-red-700">{err}</p>}
+      <div className="flex flex-wrap items-center gap-3"><button className="btn btn-saf" disabled={busy}>{busy ? 'Please wait…' : first ? 'Create' : 'Unlock'}</button>
+        {!first && <button type="button" className="text-sm underline" onClick={forgot}>Forgot passphrase?</button>}</div>
+    </form>
+  )
+}
+
+function Thread({ id, me, onBack }) {
+  const [info, setInfo] = useState(null), [msgs, setMsgs] = useState([]), [text, setText] = useState(''), [err, setErr] = useState('')
+  const [codes, setCodes] = useState({}) // userId -> short fingerprint
+  const key = useRef(null), last = useRef(0), end = useRef(null)
+  const name = (uid) => info?.members.find((m) => m.id === uid)?.name || 'Someone'
+
+  const loadInfo = useCallback(async () => {
+    const d = await api(`/chat/threads/${id}`)
+    const mine = d.members.find((m) => m.id === me.id)
+    key.current = mine.wrapped_key ? await C.unwrapThreadKey(mine.wrapped_key, unlocked.privateKey) : null
+    const c = {}; for (const m of d.members) if (m.pub) c[m.id] = (await C.fingerprint(m.pub)).short
+    setCodes(c); setInfo(d)
+  }, [id, me.id])
+
+  useEffect(() => { key.current = null; last.current = 0; setMsgs([]); loadInfo().catch((x) => setErr(x.message)) }, [loadInfo])
+
+  useEffect(() => {
+    if (!info) return
+    let stop = false
+    const pull = async () => {
+      if (!key.current) return
+      try {
+        const rows = await api(`/chat/threads/${id}/messages${last.current ? `?after=${last.current}` : ''}`)
+        if (!rows.length || stop) return
+        const out = await Promise.all(rows.map(async (m) => {
+          try { return { ...m, text: await C.decryptMessage(key.current, id, m.sender_id, m) } } catch { return { ...m, text: null } }
+        }))
+        if (stop) return
+        last.current = rows[rows.length - 1].id
+        setMsgs((old) => [...old, ...out])
+      } catch { /* transient: next poll retries */ }
+    }
+    pull(); const t = setInterval(pull, 4000)
+    return () => { stop = true; clearInterval(t) }
+  }, [info, id])
+
+  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }) }, [msgs.length])
+
+  // the poll picks the new message up (and shows it for everyone the same way)
+  async function send(e) {
+    e.preventDefault()
+    const t = text.trim(); if (!t || !key.current) return
+    setErr('')
+    try {
+      await api(`/chat/threads/${id}/messages`, { method: 'POST', body: await C.encryptMessage(key.current, id, me.id, t) })
+      setText('')
+    } catch (x) { setErr(x.message) }
+  }
+
+  // Another member lost their key (reset). Re-share only after checking their security code with them.
+  async function reshare(m) {
+    const code = codes[m.id]
+    if (!confirm(`${m.name} set up new chat keys.\n\nTheir new security code is:\n${code}\n\nOnly continue if ${m.name} reads you the same code (call or meet them). If you are not sure, press Cancel.`)) return
+    try {
+      await api(`/chat/threads/${id}/members/${m.id}/key`, { method: 'PUT', body: { wrapped: await C.wrapFor(key.current, m.pub), fp: (await C.fingerprint(m.pub)).full } })
+      loadInfo()
+    } catch (x) { setErr(x.message) }
+  }
+
+  if (!info) return <p className="card text-sm">{err || 'Loading…'}</p>
+  const lost = info.members.filter((m) => !m.has_key)
+  return (
+    <div className="card flex h-[70vh] flex-col">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-navy/10 pb-2">
+        <div><button className="mr-2 underline md:hidden" onClick={onBack}>← Back</button><b>{info.student.name}</b> <span className="text-sm text-navy/60">{info.student.class_name} {info.student.section}</span>
+          <p className="text-xs text-navy/60">🔒 End-to-end encrypted · {info.members.map((m) => m.name).join(', ')}</p></div>
+        <details className="text-xs text-navy/70"><summary className="cursor-pointer">Security codes</summary>
+          <ul className="mt-1">{info.members.map((m) => <li key={m.id}>{m.name}: <code>{codes[m.id] || 'no keys'}</code></li>)}</ul>
+          <p className="max-w-xs">Compare these with the other person by phone to be sure nobody swapped a key.</p></details>
+      </div>
+      {!key.current && <p className="mt-2 rounded bg-amber-50 p-2 text-sm">You do not have the key for this chat (your chat keys were reset). Ask another member to open this chat and re-share it with you.</p>}
+      {key.current && lost.map((m) => (
+        <p key={m.id} className="mt-2 rounded bg-amber-50 p-2 text-sm">{m.name} has no key for this chat. {m.pub
+          ? <>They set up new keys. <button className="underline" onClick={() => reshare(m)}>Check code &amp; re-share</button></>
+          : 'They need to open Chat and set a new passphrase first.'}</p>
+      ))}
+      <div className="my-2 flex-1 space-y-2 overflow-y-auto" aria-live="polite">
+        {msgs.map((m) => (
+          <div key={m.id} className={`max-w-[85%] rounded-xl px-3 py-1.5 text-sm ${m.sender_id === me.id ? 'ml-auto bg-navy text-white' : 'bg-navy/10'}`}>
+            {m.sender_id !== me.id && <p className="text-xs font-semibold">{name(m.sender_id)}</p>}
+            <p className="whitespace-pre-wrap break-words">{m.text ?? '⚠ Could not decrypt this message'}</p>
+            <p className="text-right text-[10px] opacity-70">{when(m.created_at)}</p>
+          </div>
+        ))}
+        {key.current && !msgs.length && <p className="text-sm text-navy/60">No messages yet. Say hello.</p>}
+        <div ref={end} />
+      </div>
+      {err && <p role="alert" className="text-sm text-red-700">{err}</p>}
+      <form onSubmit={send} className="flex gap-2">
+        <label htmlFor="msg" className="sr-only">Message</label>
+        <input id="msg" className="inp flex-1" value={text} maxLength={4000} onChange={(e) => setText(e.target.value)} placeholder="Write a message…" disabled={!key.current} autoComplete="off" />
+        <button className="btn btn-saf" disabled={!key.current || !text.trim()}>Send</button>
+      </form>
+    </div>
+  )
+}
+
+// Teacher: pick one of the students they teach and start the 3-person chat
+function NewChat({ me, onOpen }) {
+  const [list, setList] = useState(null), [msg, setMsg] = useState(''), [pick, setPick] = useState({}), [busy, setBusy] = useState(false)
+  useEffect(() => { api('/chat/candidates').then(setList).catch((x) => setMsg(x.message)) }, [])
+  async function start(s) {
+    setBusy(true); setMsg('')
+    try {
+      const d = await api(`/chat/candidates/${s.id}`)
+      const parent = d.parents.find((p) => p.id === (pick[s.id] || s.parents[0]?.id))
+      if (!parent?.pub || !d.studentLogin?.pub) throw new Error('Parent and student must both open Chat once and set a chat passphrase first.')
+      const key = await C.newThreadKey()
+      const wraps = { [me.id]: await C.wrapFor(key, d.me.pub), [parent.id]: await C.wrapFor(key, parent.pub), [d.studentLogin.id]: await C.wrapFor(key, d.studentLogin.pub) }
+      const r = await api('/chat/threads', { method: 'POST', body: { studentId: s.id, parentId: parent.id, wraps } })
+      onOpen(r.id)
+    } catch (x) { setMsg(x.message) } finally { setBusy(false) }
+  }
+  if (!list) return <p className="text-sm">{msg || 'Loading…'}</p>
+  return (
+    <div className="space-y-2">
+      {msg && <p role="alert" className="text-sm text-red-700">{msg}</p>}
+      {list.map((s) => {
+        const why = !s.parents.length ? 'No parent login' : !s.student_login ? 'No student login' : (!s.student_login.has_keys || !s.parents.some((p) => p.has_keys)) ? 'Waiting for parent/student to set up chat' : null
+        return (
+          <div key={s.id} className="flex flex-wrap items-center gap-2 rounded-xl border border-navy/15 p-2 text-sm">
+            <span className="flex-1">{s.name} <span className="text-navy/60">{s.class_name} {s.section}</span></span>
+            {s.thread_id ? <button className="btn btn-alt" onClick={() => onOpen(s.thread_id)}>Open</button> : (<>
+              {s.parents.length > 1 && <select className="inp w-auto" aria-label={`Parent for ${s.name}`} value={pick[s.id] || s.parents[0].id} onChange={(e) => setPick({ ...pick, [s.id]: Number(e.target.value) })}>{s.parents.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>}
+              {why ? <span className="text-xs text-navy/60">{why}</span> : <button className="btn btn-saf" disabled={busy} onClick={() => start(s)}>Start chat</button>}</>)}
+          </div>
+        )
+      })}
+      {!list.length && <p className="text-sm text-navy/70">No students in your classes yet.</p>}
+    </div>
+  )
+}
+
+export default function Chat() {
+  const { user } = useAuth()
+  const [keys, setKeys] = useState(null), [ok, setOk] = useState(unlocked?.userId === user.id)
+  const [threads, setThreads] = useState([]), [open, setOpen] = useState(null), [adding, setAdding] = useState(false), [err, setErr] = useState('')
+
+  const loadKeys = useCallback(() => api('/chat/keys/me').then(setKeys).catch((x) => setErr(x.message)), [])
+  useEffect(() => { loadKeys() }, [loadKeys])
+  const loadThreads = useCallback(() => api('/chat/threads').then(setThreads).catch(() => {}), [])
+  useEffect(() => { if (!ok) return; loadThreads(); const t = setInterval(loadThreads, 15000); return () => clearInterval(t) }, [ok, loadThreads])
+
+  if (!globalThis.crypto?.subtle) return <p className="card text-sm text-red-700" role="alert">Private chat needs a secure connection (https). Open the site using its https address.</p>
+  if (err) return <p className="card text-sm text-red-700" role="alert">{err}</p>
+  if (!keys) return <p className="card text-sm">Loading…</p>
+  if (!ok) return <Setup me={user} keys={keys} onDone={(reset) => { loadKeys(); if (!reset) setOk(true) }} />
+
+  const who = (t) => user.role === 'teacher' ? `${t.parent_name} · ${t.student_login_name}` : `Teacher ${t.teacher_name}`
+  return (
+    <div className="grid gap-4 md:grid-cols-[18rem_1fr]">
+      <aside className={open ? 'hidden md:block' : ''}>
+        <div className="mb-2 flex items-center justify-between"><h2 className="font-serif text-lg text-navy">Chats</h2>
+          {user.role === 'teacher' && <button className="btn btn-alt" onClick={() => setAdding(!adding)}>{adding ? 'Close' : 'New chat'}</button>}</div>
+        {adding && <div className="mb-3"><NewChat me={user} onOpen={(id) => { setAdding(false); setOpen(id); loadThreads() }} /></div>}
+        <ul className="space-y-1">{threads.map((t) => (
+          <li key={t.id}><button className={`w-full rounded-xl px-3 py-2 text-left text-sm ${open === t.id ? 'bg-navy text-white' : 'bg-navy/5 hover:bg-navy/10'}`} onClick={() => setOpen(t.id)}>
+            <b>{t.student_name}</b> <span className="opacity-70">{t.class_name} {t.section}</span>
+            <span className="block text-xs opacity-70">{who(t)}{t.last_at ? ` · ${when(t.last_at)}` : ''}{t.has_key ? '' : ' · key needed'}</span></button></li>
+        ))}</ul>
+        {!threads.length && <p className="text-sm text-navy/70">{user.role === 'teacher' ? 'No chats yet. Tap "New chat".' : 'No chats yet. A teacher will start one about your progress.'}</p>}
+      </aside>
+      <section className={open ? '' : 'hidden md:block'}>
+        {open ? <Thread key={open} id={open} me={user} onBack={() => setOpen(null)} /> : <p className="card text-sm text-navy/70">Select a chat. 🔒 Only the teacher, parent and student in a chat can read it.</p>}
+      </section>
+    </div>
+  )
+}

@@ -140,7 +140,7 @@ ALTER TABLE students ALTER COLUMN school_id SET NOT NULL;
 ALTER TABLE staff    ALTER COLUMN school_id SET NOT NULL;
 ALTER TABLE users ADD CONSTRAINT users_school_role_check CHECK (
   (role = 'super_admin' AND school_id IS NULL) OR
-  (role IN ('admin','teacher','accountant','parent') AND school_id IS NOT NULL));
+  (role IN ('admin','teacher','accountant','parent','student') AND school_id IS NOT NULL));
 
 CREATE UNIQUE INDEX IF NOT EXISTS users_uname_uq    ON users (COALESCE(school_id, 0), lower(username));
 CREATE UNIQUE INDEX IF NOT EXISTS classes_uq        ON classes (school_id, name, section);
@@ -371,3 +371,55 @@ CREATE TABLE IF NOT EXISTS backup_status (
   location   TEXT NOT NULL
 );
 ALTER TABLE backup_status ENABLE ROW LEVEL SECURITY; -- no policy on purpose: only the owner connection reads or writes it
+
+-- ===== Private teacher-parent-student chat (end-to-end encrypted) =====
+-- The server only ever stores ciphertext and wrapped keys; it cannot read a message. See DEPLOY.md / chat.js header.
+-- A student login (users.role='student') is linked to exactly one students row.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS student_id INT REFERENCES students(id) ON DELETE CASCADE;
+CREATE UNIQUE INDEX IF NOT EXISTS users_student_uq ON users (student_id) WHERE student_id IS NOT NULL;
+-- Per-user chat identity: RSA public key, and the matching private key encrypted in the browser with a chat passphrase
+-- (the server never sees the passphrase or the plain private key). All base64.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS chat_pub          TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS chat_priv_wrapped TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS chat_salt         TEXT;
+
+-- One thread per (teacher, student): exactly teacher + one parent + the student.
+CREATE TABLE IF NOT EXISTS chat_threads (
+  id              SERIAL PRIMARY KEY,
+  school_id       INT NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
+  student_id      INT NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+  teacher_id      INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  parent_id       INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  student_user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (teacher_id, student_id)
+);
+-- The thread's AES key, encrypted (RSA-OAEP) to each member's public key. NULL = member must be re-shared the key.
+CREATE TABLE IF NOT EXISTS chat_members (
+  thread_id   INT NOT NULL REFERENCES chat_threads(id) ON DELETE CASCADE,
+  user_id     INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  school_id   INT NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
+  wrapped_key TEXT,
+  PRIMARY KEY (thread_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS chat_messages (
+  id         BIGSERIAL PRIMARY KEY,
+  thread_id  INT NOT NULL REFERENCES chat_threads(id) ON DELETE CASCADE,
+  school_id  INT NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
+  sender_id  INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  iv         TEXT NOT NULL,
+  ciphertext TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS chat_messages_thread ON chat_messages (thread_id, id);
+CREATE INDEX IF NOT EXISTS chat_threads_student ON chat_threads (student_id);
+DO $$
+DECLARE t TEXT;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['chat_threads','chat_members','chat_messages']
+  LOOP
+    EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
+    EXECUTE format('DROP POLICY IF EXISTS tenant_isolation ON %I', t);
+    EXECUTE format('CREATE POLICY tenant_isolation ON %I USING (school_id = app_school()) WITH CHECK (school_id = app_school())', t);
+  END LOOP;
+END $$;

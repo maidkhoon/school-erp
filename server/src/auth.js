@@ -47,9 +47,9 @@ export const requireSuper = requireRole('super_admin')
 export const requireSchool = (req, res, next) =>
   req.user?.school_id ? inSchool(req.user.school_id, next) : res.status(403).json({ error: 'Open a school account to use this' })
 
-// School staff only: parents have their own read-only API (/api/parent)
+// School staff only: parents have their own read-only API (/api/parent); students only have the chat
 export const notParent = (req, res, next) =>
-  req.user?.role === 'parent' ? res.status(403).json({ error: 'Not allowed' }) : next()
+  ['parent', 'student'].includes(req.user?.role) ? res.status(403).json({ error: 'Not allowed' }) : next()
 
 /** Admin: any class of their school. Teacher: only classes assigned to them. Always inside the user's school. */
 export async function canAccessClass(user, classId) {

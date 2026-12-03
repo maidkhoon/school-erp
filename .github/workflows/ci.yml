@@ -50,3 +50,4 @@ jobs:
           npm run test:billing
           npm run test:reset
           npm run test:errors
+          npm run test:chat

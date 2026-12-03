@@ -68,6 +68,30 @@ parentAdmin.put('/:id/students', async (req, res) => {
 })
 // Password reset and enable/disable use the shared PUT /api/auth/users/:id (works for parents too).
 
+// Student logins: one per student. A student can only use the private chat (see routes/chat.js).
+parentAdmin.get('/student-logins', async (req, res) => {
+  const { rows } = await q(
+    `SELECT u.id, u.username, u.active, s.id AS student_id, s.name AS student_name, s.admission_no FROM users u JOIN students s ON s.id=u.student_id
+     WHERE u.school_id=$1 AND u.role='student' ORDER BY s.name`, [req.user.school_id])
+  res.json(rows)
+})
+
+parentAdmin.post('/student-logins', async (req, res) => {
+  const { username, password, studentId } = req.body || {}
+  if (!String(username || '').trim() || String(password || '').length < 8) return res.status(400).json({ error: 'Username and a password of 8+ characters are required' })
+  const st = (await q('SELECT id, name FROM students WHERE id=$1 AND school_id=$2 AND active', [Number(studentId), req.user.school_id])).rows[0]
+  if (!st) return res.status(400).json({ error: 'Choose a student of this school' })
+  try {
+    const { rows } = await q("INSERT INTO users (school_id, name, username, password_hash, role, student_id) VALUES ($1,$2,$3,$4,'student',$5) RETURNING id",
+      [req.user.school_id, st.name, username.trim(), await bcrypt.hash(String(password), 10), st.id])
+    audit(req, 'student_login.create', 'user', rows[0].id, { student: st.id })
+    res.status(201).json({ id: rows[0].id })
+  } catch (e) {
+    if (e.code === '23505') return res.status(409).json({ error: e.constraint === 'users_student_uq' ? 'This student already has a login' : 'Username already exists' })
+    throw e
+  }
+})
+
 // ---- parent: read-only view of own children (/api/parent) ----
 export const parentView = Router()
 parentView.use(requireAuth, requireSchool, requireRole('parent'))
@@ -129,7 +153,9 @@ notices.use(requireAuth, requireSchool)
 
 notices.get('/', async (req, res) => {
   const base = 'SELECT n.id, n.title, n.body, n.created_at, n.class_id, c.name AS class_name, c.section FROM notices n LEFT JOIN classes c ON c.id=n.class_id WHERE n.school_id=$1'
-  const { rows } = req.user.role === 'parent'
+  const { rows } = req.user.role === 'student'
+    ? await q(`${base} AND (n.class_id IS NULL OR n.class_id = (SELECT s.class_id FROM users u JOIN students s ON s.id=u.student_id WHERE u.id=$2)) ORDER BY n.created_at DESC LIMIT 50`, [req.user.school_id, req.user.id])
+    : req.user.role === 'parent'
     ? await q(`${base} AND (n.class_id IS NULL OR n.class_id IN (SELECT s.class_id FROM parent_students ps JOIN students s ON s.id=ps.student_id WHERE ps.user_id=$2 AND s.class_id IS NOT NULL)) ORDER BY n.created_at DESC LIMIT 50`, [req.user.school_id, req.user.id])
     : await q(`${base} ORDER BY n.created_at DESC LIMIT 50`, [req.user.school_id])
   res.json(rows)

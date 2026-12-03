@@ -26,6 +26,44 @@ function Picker({ list, set, id }) {
   )
 }
 
+// Admin: one login per student. Students only get the private chat with their teachers and a parent.
+function StudentLogins() {
+  const [list, setList] = useState([]), [msg, setMsg] = useState(null), [form, setForm] = useState({ username: '', password: '' }), [picked, setPicked] = useState([])
+  const load = useCallback(() => api('/parents/student-logins').then(setList), [])
+  useEffect(() => { load() }, [load])
+  async function create(e) {
+    e.preventDefault()
+    try {
+      await api('/parents/student-logins', { method: 'POST', body: { ...form, studentId: picked[0].id } })
+      setForm({ username: '', password: '' }); setPicked([]); setMsg({ text: 'Student login created. Give them the school code, username and password.' }); load()
+    } catch (x) { setMsg({ err: true, text: x.message }) }
+  }
+  async function patch(id, body, ok) {
+    try { await api(`/auth/users/${id}`, { method: 'PUT', body }); setMsg({ text: ok }); load() } catch (x) { setMsg({ err: true, text: x.message }) }
+  }
+  return (
+    <div className="space-y-3">
+      {msg && <p role={msg.err ? 'alert' : 'status'} className={`card text-sm ${msg.err ? 'text-red-700' : 'text-forest'}`}>{msg.text}</p>}
+      <form onSubmit={create} className="card grid gap-3 sm:grid-cols-2" aria-label="Create student login">
+        <h2 className="font-serif text-lg text-navy sm:col-span-2">Create a student login (for private chat)</h2>
+        <Picker id="sl" list={picked} set={(l) => setPicked(l.slice(-1))} />
+        <div><label htmlFor="su" className="text-sm font-semibold">Username *</label><input id="su" className="inp mt-1" value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} required autoComplete="off" /></div>
+        <div><label htmlFor="sp" className="text-sm font-semibold">Password * (8+ chars)</label><input id="sp" type="password" minLength={8} className="inp mt-1" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required autoComplete="new-password" /></div>
+        <button className="btn btn-saf sm:col-span-2 sm:w-fit" disabled={!picked.length}>Create student login</button>
+      </form>
+      {list.map((s) => (
+        <div key={s.id} className={`card flex flex-wrap items-center justify-between gap-2 ${s.active ? '' : 'opacity-60'}`}>
+          <p><span className="font-medium">{s.student_name}</span> <span className="text-sm text-navy/60">({s.admission_no}) @{s.username}{s.active ? '' : ' · disabled'}</span></p>
+          <div className="flex gap-3 text-sm">
+            <button className="underline" onClick={() => { const pw = prompt(`New password for ${s.username} (8+ characters):`); if (pw) patch(s.id, { password: pw }, 'Password changed.') }}>Reset password</button>
+            <button className="underline" onClick={() => patch(s.id, { active: !s.active }, s.active ? 'Login disabled.' : 'Login enabled.')}>{s.active ? 'Disable' : 'Enable'}</button>
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
+
 // Admin: create parent logins (no OTP) and link them to students.
 export default function Parents() {
   const [parents, setParents] = useState([])
@@ -89,6 +127,7 @@ export default function Parents() {
         ))}
         {!parents.length && <p className="card text-sm text-navy/70">No parent logins yet.</p>}
       </div>
+      <StudentLogins />
     </div>
   )
 }
