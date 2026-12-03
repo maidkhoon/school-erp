@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api, todayIST } from '../api'
 import { NoticeList } from './Notices'
+import { ParentProgress } from './Progress'
 
 const inr = (n) => `₹${Number(n).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`
 const STATUS = { P: 'Present', A: 'Absent', L: 'Leave' }
@@ -66,7 +67,7 @@ export default function Parent() {
   }, [])
   if (!kids) return <p>Loading…</p>
   if (!kids.length) return <p className="card text-sm">No student is linked to this login. Please contact the school office.</p>
-  const tabs = [['attendance', 'Attendance'], ['fees', 'Fees'], ['results', 'Results'], ['notices', 'Notices']]
+  const tabs = [['attendance', 'Attendance'], ['fees', 'Fees'], ['results', 'Results'], ['progress', 'Progress card'], ['notices', 'Notices']]
   return (
     <div className="space-y-4">
       {kids.length > 1 && (
@@ -81,6 +82,7 @@ export default function Parent() {
       {tab === 'attendance' && <Attendance id={kid} />}
       {tab === 'fees' && <Fees id={kid} />}
       {tab === 'results' && <Results id={kid} />}
+      {tab === 'progress' && <ParentProgress key={kid} id={kid} />}
       {tab === 'notices' && <NoticeList notices={notices} />}
     </div>
   )

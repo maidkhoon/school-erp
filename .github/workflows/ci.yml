@@ -51,3 +51,4 @@ jobs:
           npm run test:reset
           npm run test:errors
           npm run test:chat
+          npm run test:progress

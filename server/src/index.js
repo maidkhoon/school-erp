@@ -15,6 +15,7 @@ import exportData from './routes/export.js'
 import { publicRouter, platformRouter } from './routes/platform.js'
 import billing from './routes/billing.js'
 import chat from './routes/chat.js'
+import progress from './routes/progress.js'
 import { pool } from './db.js'
 import { logError } from './errors.js'
 
@@ -45,6 +46,7 @@ app.use('/api/parents', parentAdmin)
 app.use('/api/parent', parentView)
 app.use('/api/notices', notices)
 app.use('/api/chat', chat)
+app.use('/api/progress', progress)
 app.use('/api/export', exportData)
 app.use('/api', academic)
 app.use('/api', attendance)

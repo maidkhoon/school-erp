@@ -17,6 +17,7 @@ import Parent from './pages/Parent'
 import Parents from './pages/Parents'
 import Notices from './pages/Notices'
 import Chat, { lockChat } from './pages/Chat'
+import Progress, { StudentProgress, ProgressPrint } from './pages/Progress'
 import Settings from './pages/Settings'
 import Billing, { BillingReceipt } from './pages/Billing'
 import { Forgot, Reset } from './pages/Recover'
@@ -46,6 +47,7 @@ function Shell({ children }) {
         {user.school && !['accountant', 'parent', 'student'].includes(user.role) && <NavLink to="/" end className={link}>Mark attendance</NavLink>}
         {['teacher', 'parent', 'student'].includes(user.role) && <NavLink to="/chat" className={link}>{user.role === 'student' ? 'Chat' : 'Private chat'}</NavLink>}
         {(admin || user.role === 'accountant') && <NavLink to="/fees" className={link}>Fees</NavLink>}
+        {(admin || user.role === 'teacher' || user.role === 'student') && <NavLink to="/progress" className={link}>Progress card</NavLink>}
         {(admin || user.role === 'teacher') && <NavLink to="/exams" className={link}>Exams</NavLink>}
         {admin && <NavLink to="/reports" className={link}>Reports</NavLink>}
         {admin && <NavLink to="/students" className={link}>Students</NavLink>}
@@ -115,12 +117,16 @@ export default function App() {
   if (pathname.startsWith('/reportcard/')) {
     return <Routes><Route path="/reportcard/:examId/:studentId" element={admin || user.role === 'teacher' ? <ReportCard /> : <Navigate to="/" replace />} /></Routes>
   }
+  if (pathname.startsWith('/progress-card/')) {
+    return <Routes><Route path="/progress-card/:studentId" element={accountant ? <Navigate to="/" replace /> : <ProgressPrint />} /></Routes>
+  }
   return (
     <AuthCtx.Provider value={{ user, logout, reload }}>
       <Shell>
         <Routes>
           <Route path="/" element={accountant ? <Navigate to="/fees" replace /> : user.role === 'parent' ? <Parent /> : user.role === 'student' ? <Chat /> : <Mark />} />
           <Route path="/chat" element={['teacher', 'parent', 'student'].includes(user.role) ? <Chat /> : <Navigate to="/" replace />} />
+          <Route path="/progress" element={admin || user.role === 'teacher' ? <Progress /> : user.role === 'student' ? <StudentProgress /> : <Navigate to="/" replace />} />
           <Route path="/parents" element={adminOnly(<Parents />)} />
           <Route path="/notices" element={adminOnly(<Notices />)} />
           <Route path="/exams" element={admin || user.role === 'teacher' ? <Exams /> : <Navigate to="/" replace />} />
