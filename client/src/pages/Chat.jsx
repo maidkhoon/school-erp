@@ -208,7 +208,9 @@ function Thread({ id, me, onBack }) {
   const [aiOpen, setAiOpen] = useState(false)
   const [aiFocus, setAiFocus] = useState('summary')
   const [aiLang, setAiLang] = useState(lang)
+  const [aiDocs, setAiDocs] = useState(true)
   const [aiBusy, setAiBusy] = useState(false)
+  const [aiStatus, setAiStatus] = useState('')
   const [aiOut, setAiOut] = useState(null)
   const [aiErr, setAiErr] = useState('')
   const key = useRef(null), last = useRef(0), end = useRef(null)
@@ -294,22 +296,58 @@ function Thread({ id, me, onBack }) {
   const jump = (mid) => { const el = document.getElementById(`m-${mid}`); if (el) { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); el.classList.add('bg-amber-100'); setTimeout(() => el.classList.remove('bg-amber-100'), 1200) } }
 
   async function runAi() {
-    const payload = shown
-      .filter((m) => typeof m.text === 'string' && m.text.trim())
-      .map((m) => ({
-        sender: m.sender_id === me.id ? `${me.name} (${me.role})` : name(m.sender_id),
-        tag: tagOf(m) ? TAGS[tagOf(m)].replace(/^\S+\s/, '') : '',
-        time: when(m.created_at),
-        text: m.text,
-      }))
-    if (!payload.length) return setAiErr('No readable text messages in this view to analyze.')
-    setAiBusy(true); setAiErr(''); setAiOut(null)
+    const relevant = shown.filter((m) => (typeof m.text === 'string' && m.text.trim()) || (aiDocs && m.f))
+    if (!relevant.length) return setAiErr('No readable messages or documents in this view to analyze.')
+    setAiBusy(true); setAiErr(''); setAiOut(null); setAiStatus('')
     try {
+      const docIds = aiDocs
+        ? new Set(relevant.filter((m) => m.f).slice(-5).map((m) => m.id))
+        : new Set()
+      let docDone = 0
+      const payload = []
+      for (const m of relevant) {
+        let fileText = ''
+        if (docIds.has(m.id) && m.f && key.current) {
+          docDone++
+          setAiStatus(`Reading ${m.f.name} (${docDone}/${docIds.size})…`)
+          try {
+            const buf = await fetchFile(key.current, id, m.f)
+            const lower = (m.f.name || '').toLowerCase()
+            if (m.f.type?.startsWith('text/') || /\.(txt|csv|md|json|log)$/.test(lower)) {
+              fileText = new TextDecoder().decode(buf).slice(0, 6000)
+            } else {
+              const r = await fetch(`/api/chat/threads/${id}/extract-doc`, {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/octet-stream',
+                  Authorization: `Bearer ${getToken()}`,
+                  'X-File-Name': encodeURIComponent(m.f.name || 'file'),
+                  'X-File-Type': m.f.type || '',
+                },
+                body: buf,
+              })
+              const ext = await r.json().catch(() => ({}))
+              if (ext.text) fileText = ext.text.slice(0, 6000)
+            }
+          } catch { /* skip unreadable attachment */ }
+        }
+        if ((typeof m.text === 'string' && m.text.trim()) || fileText) {
+          payload.push({
+            sender: m.sender_id === me.id ? `${me.name} (${me.role})` : name(m.sender_id),
+            tag: tagOf(m) ? TAGS[tagOf(m)].replace(/^\S+\s/, '') : '',
+            time: when(m.created_at),
+            text: m.text || '',
+            ...(fileText ? { fileName: m.f.name, fileText } : {}),
+          })
+        }
+      }
+      if (!payload.length) return setAiErr('Could not extract readable text from the messages or attachments.')
+      setAiStatus('Analyzing with NVIDIA AI…')
       setAiOut(await api(`/chat/threads/${id}/analyze`, { method: 'POST', body: { messages: payload, lang: aiLang, focus: aiFocus } }))
     } catch (x) {
       setAiErr(x.message)
     } finally {
-      setAiBusy(false)
+      setAiBusy(false); setAiStatus('')
     }
   }
 
@@ -458,8 +496,12 @@ function Thread({ id, me, onBack }) {
         <Modal open={aiOpen} onClose={() => setAiOpen(false)} title="AI Progress Analysis (NVIDIA)" maxWidth="max-w-lg">
           <div className="space-y-4">
             <p className="rounded-xl bg-surface-2 p-3 text-xs text-muted">
-              <strong className="text-ink">Privacy:</strong> Your chat stays end-to-end encrypted. Only the currently visible messages ({shown.filter((m) => m.text).length}) are sent once to NVIDIA AI when you click Analyze — nothing is saved on the server.
+              <strong className="text-ink">Privacy:</strong> Your chat stays end-to-end encrypted. Only the currently visible messages ({shown.filter((m) => m.text).length}) and selected attachments ({shown.filter((m) => m.f).length}) are sent once to NVIDIA AI when you click Analyze — nothing is saved on the server.
             </p>
+            <label className="flex items-center gap-2 text-sm font-medium text-ink">
+              <input type="checkbox" checked={aiDocs} onChange={(e) => setAiDocs(e.target.checked)} />
+              Include attached documents &amp; images (PDF, Word, Excel, CSV, photos — latest 5)
+            </label>
             <div className="grid gap-3 sm:grid-cols-2">
               <Field id="ai-focus" label="Analysis focus">
                 <select id="ai-focus" className="inp" value={aiFocus} onChange={(e) => setAiFocus(e.target.value)}>
@@ -479,7 +521,7 @@ function Thread({ id, me, onBack }) {
 
             <div className="flex flex-wrap items-center gap-2">
               <button type="button" className="btn btn-saf" disabled={aiBusy} onClick={runAi}>
-                {aiBusy ? 'Analyzing…' : 'Analyze conversation'}
+                {aiBusy ? (aiStatus || 'Analyzing…') : 'Analyze conversation'}
               </button>
               {aiOut?.summary && (
                 <button

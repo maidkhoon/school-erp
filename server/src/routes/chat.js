@@ -2,6 +2,7 @@ import express, { Router } from 'express'
 import crypto from 'node:crypto'
 import { q, tx, audit } from '../db.js'
 import { requireAuth, requireSchool, requireRole } from '../auth.js'
+import { extractDocumentText } from '../docExtract.js'
 
 // Private chat: one teacher + one parent + the student, about that one student's progress.
 // END-TO-END ENCRYPTED. The browser encrypts every message with a per-thread AES key; that key is stored here only
@@ -203,6 +204,20 @@ const nvidiaKey = () => process.env.NVIDIA_API_KEY
 const nvidiaUrl = () => process.env.NVIDIA_API_URL || 'https://integrate.api.nvidia.com/v1/chat/completions'
 const nvidiaModel = () => process.env.NVIDIA_MODEL || 'nvidia/nemotron-3.5-bolt-e4b'
 
+// Extracts text from a decrypted attachment (PDF, DOCX, XLSX, PPTX, CSV/TXT, or image) without storing anything.
+r.post('/threads/:id/extract-doc', requireRole('teacher', 'parent'), express.raw({ type: 'application/octet-stream', limit: '6mb' }), async (req, res) => {
+  const t = await mine(req, res); if (!t) return
+  if (!Buffer.isBuffer(req.body) || !req.body.length) return res.status(400).json({ error: 'Empty document' })
+  const name = decodeURIComponent(String(req.get('x-file-name') || 'file')).slice(0, 120)
+  const type = String(req.get('x-file-type') || '').slice(0, 100)
+  try {
+    const out = await extractDocumentText(req.body, { name, type })
+    res.json(out)
+  } catch {
+    res.json({ text: '', note: 'Could not read this document' })
+  }
+})
+
 r.post('/threads/:id/analyze', requireRole('teacher', 'parent'), async (req, res) => {
   const t = await mine(req, res); if (!t) return
   if (!nvidiaKey()) {
@@ -219,9 +234,11 @@ r.post('/threads/:id/analyze', requireRole('teacher', 'parent'), async (req, res
       tag: m?.tag ? String(m.tag).slice(0, 30) : '',
       time: String(m?.time || '').slice(0, 30),
       text: String(m?.text || '').trim().slice(0, 1000),
+      fileName: m?.fileName ? String(m.fileName).slice(0, 120) : '',
+      fileText: m?.fileText ? String(m.fileText).trim().slice(0, 6000) : '',
     }))
-    .filter((m) => m.text)
-  if (!cleanMsgs.length) return res.status(400).json({ error: 'No text messages found to analyze.' })
+    .filter((m) => m.text || m.fileText)
+  if (!cleanMsgs.length) return res.status(400).json({ error: 'No readable text or documents found to analyze.' })
 
   const st = (await q('SELECT s.name, c.name AS class_name, c.section FROM students s LEFT JOIN classes c ON c.id=s.class_id WHERE s.id=$1', [t.student_id])).rows[0]
   const studentLabel = st ? `${st.name} (${[st.class_name, st.section].filter(Boolean).join(' ')})` : 'this student'
@@ -233,7 +250,11 @@ r.post('/threads/:id/analyze', requireRole('teacher', 'parent'), async (req, res
     'Provide a balanced analysis covering: 1) Overall Summary, 2) Strengths & Progress, 3) Areas Needing Attention / Homework, and 4) Suggested Next Steps.'
 
   const transcript = cleanMsgs
-    .map((m) => `[${m.time}] ${m.sender}${m.tag ? ` (${m.tag})` : ''}: ${m.text}`)
+    .map((m) => {
+      const head = `[${m.time}] ${m.sender}${m.tag ? ` (${m.tag})` : ''}`
+      const doc = m.fileText ? `\n  [Attachment ${m.fileName || 'document'}]:\n${m.fileText}` : ''
+      return `${head}: ${m.text || '(attachment)'}${doc}`
+    })
     .join('\n')
 
   try {

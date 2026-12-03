@@ -186,10 +186,18 @@ try {
   check('disabled student login cannot use chat', (await call('GET', '/chat/threads', null, s1.token)).status === 401)
   check('thread unusable while student login is disabled', (await call('GET', `/chat/threads/${tid}/messages`, null, t1.token)).status === 404)
 
-  // ---- AI analyze role gate (student blocked with 403; teacher/parent allowed) ----
+  // ---- AI analyze role gate & document extraction ----
   await call('PUT', `/auth/users/${s1.id}`, { active: true }, ta)
   check('student blocked from AI analyze', (await call('POST', `/chat/threads/${tid}/analyze`, { messages: [{ sender: 'T', text: 'hi' }] }, s1.token)).status === 403)
-  const aiTeach = await call('POST', `/chat/threads/${tid}/analyze`, { messages: [{ sender: 'T', text: 'hi' }] }, t1.token)
+  check('student blocked from extract-doc', (await fetch(`${base}/chat/threads/${tid}/extract-doc`, { method: 'POST', headers: { authorization: `Bearer ${s1.token}`, 'content-type': 'application/octet-stream' }, body: Buffer.from('secret') })).status === 403)
+  const extCsv = await fetch(`${base}/chat/threads/${tid}/extract-doc`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${t1.token}`, 'content-type': 'application/octet-stream', 'x-file-name': 'marks.csv', 'x-file-type': 'text/csv' },
+    body: Buffer.from('Name,Maths\nAsha,92'),
+  })
+  const extBody = await extCsv.json()
+  check('teacher extracts text from csv document', extCsv.status === 200 && extBody.text.includes('Asha,92'))
+  const aiTeach = await call('POST', `/chat/threads/${tid}/analyze`, { messages: [{ sender: 'T', text: 'hi', fileName: 'marks.csv', fileText: extBody.text }] }, t1.token)
   check('teacher reaches AI analyze (503 if key unset, 200/400 otherwise)', [200, 400, 502, 503].includes(aiTeach.status))
 
   console.log(`\nAll ${passed} chat checks passed`)
