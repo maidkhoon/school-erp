@@ -134,7 +134,7 @@ function Setup({ me, keys, onDone }) {
 
 function Thread({ id, me, onBack }) {
   const [info, setInfo] = useState(null), [msgs, setMsgs] = useState([]), [text, setText] = useState(''), [err, setErr] = useState(''), [replyTo, setReplyTo] = useState(null), [file, setFile] = useState(null), [busy, setBusy] = useState(false)
-  const [tag, setTag] = useState('auto'), [filter, setFilter] = useState('all')
+  const [tag, setTag] = useState(me.role === 'student' ? 'none' : 'auto'), [filter, setFilter] = useState('all')
   const [codes, setCodes] = useState({}) // userId -> short fingerprint
   const key = useRef(null), last = useRef(0), end = useRef(null)
   const name = (uid) => info?.members.find((m) => m.id === uid)?.name || 'Someone'
@@ -253,7 +253,7 @@ function Thread({ id, me, onBack }) {
       <form onSubmit={send} className="flex gap-2">
         <label htmlFor="msg" className="sr-only">Message</label>
         <label className={`btn btn-alt cursor-pointer ${key.current ? '' : 'pointer-events-none opacity-50'}`} title="Attach a photo or document (max 5 MB)" aria-label="Attach file">📎<input type="file" className="sr-only" onChange={pick} accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv" disabled={!key.current} /></label>
-        <select aria-label="Message type" title="Message type (Auto guesses from the words)" className="inp w-auto px-1" value={tag} onChange={(e) => setTag(e.target.value)} disabled={!key.current}><option value="auto">Auto</option><option value="hw">Homework</option><option value="result">Test/exam</option><option value="progress">Progress</option><option value="none">General</option></select>
+        {me.role !== 'student' && <select aria-label="Message type" title="Message type (Auto guesses from the words)" className="inp w-auto px-1" value={tag} onChange={(e) => setTag(e.target.value)} disabled={!key.current}><option value="auto">Auto</option><option value="hw">Homework</option><option value="result">Test/exam</option><option value="progress">Progress</option><option value="none">General</option></select>}
         <input id="msg" className="inp flex-1" value={text} maxLength={4000} onChange={(e) => setText(e.target.value)} placeholder="Write a message…" disabled={!key.current} autoComplete="off" />
         <button className="btn btn-saf" disabled={!key.current || busy || (!text.trim() && !file)}>{busy ? '…' : 'Send'}</button>
       </form>
