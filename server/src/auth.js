@@ -6,7 +6,7 @@ const secret = () => {
   return process.env.JWT_SECRET
 }
 
-export const signToken = (user) => jwt.sign({ id: user.id }, secret(), { expiresIn: '12h' })
+export const signToken = (user) => jwt.sign({ id: user.id, ms: Date.now() }, secret(), { expiresIn: '12h' })
 
 // Loads the user and their school; blocks disabled users, suspended and expired schools.
 export async function requireAuth(req, res, next) {
@@ -14,19 +14,20 @@ export async function requireAuth(req, res, next) {
     const h = req.headers.authorization || ''
     const token = h.startsWith('Bearer ') ? h.slice(7) : null
     if (!token) return res.status(401).json({ error: 'Login required' })
-    const { id, iat } = jwt.verify(token, secret())
+    const { id, iat, ms } = jwt.verify(token, secret())
     const { rows } = await q(
       `SELECT u.id, u.name, u.username, u.role, u.active, u.school_id,
               s.name AS school_name, s.slug AS school_slug, s.status AS school_status, s.plan_id,
               s.logo, s.brand_color, s.address AS school_address, s.phone AS school_phone,
               (s.valid_until IS NOT NULL AND s.valid_until < now()) AS school_expired,
-              floor(extract(epoch FROM u.pw_changed_at))::float8 AS pw_epoch
+              floor(extract(epoch FROM u.pw_changed_at))::float8 AS pw_epoch,
+              floor(extract(epoch FROM u.pw_changed_at) * 1000)::float8 AS pw_ms
        FROM users u LEFT JOIN schools s ON s.id = u.school_id WHERE u.id=$1`,
       [id],
     )
     const u = rows[0]
     if (!u || !u.active) return res.status(401).json({ error: 'Account disabled' })
-    if (u.pw_epoch && iat < u.pw_epoch) return res.status(401).json({ error: 'Password was changed, please log in again' }) // sessions from before a reset die
+    if (u.pw_ms && (ms != null ? ms < u.pw_ms : iat < u.pw_epoch)) return res.status(401).json({ error: 'Password was changed, please log in again' }) // sessions from before a reset die
     if (u.school_id && u.school_status !== 'active') return res.status(403).json({ error: 'This school account is suspended. Contact support.' })
     // an expired school can still open its billing page and /auth/me, otherwise it could never pay to get back in
     const renewing = /^\/api\/(billing|auth\/me)(\/|\?|$)/.test(req.originalUrl)
