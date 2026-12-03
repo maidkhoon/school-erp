@@ -16,6 +16,7 @@ import { publicRouter, platformRouter } from './routes/platform.js'
 import billing from './routes/billing.js'
 import chat from './routes/chat.js'
 import progress from './routes/progress.js'
+import { admissions, timetable, library, transport, payroll } from './routes/operations.js'
 import { pool } from './db.js'
 import { logError } from './errors.js'
 
@@ -47,6 +48,11 @@ app.use('/api/parent', parentView)
 app.use('/api/notices', notices)
 app.use('/api/chat', chat)
 app.use('/api/progress', progress)
+app.use('/api/admissions', admissions)
+app.use('/api/timetable', timetable)
+app.use('/api/library', library)
+app.use('/api/transport', transport)
+app.use('/api/payroll', payroll)
 app.use('/api/export', exportData)
 app.use('/api', academic)
 app.use('/api', attendance)

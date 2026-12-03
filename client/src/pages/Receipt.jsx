@@ -4,6 +4,8 @@ import { api, getBranding } from '../api'
 import { Alert, Badge, Skeleton } from '../components/ui'
 import { IconPrint } from '../components/Icons'
 
+const inr = (n) => `₹${Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`
+
 // Printable fee receipt (opens in its own tab; use browser Print / Save as PDF)
 export default function Receipt() {
   const { id } = useParams()
@@ -44,10 +46,25 @@ export default function Receipt() {
             {row('Class', `${r.class_name || ''} ${r.section || ''}`)}
             {row('Mode', <span className="uppercase">{r.mode}</span>)}
             {r.note && row('Note', r.note)}
-            {row('Amount received', <strong className="text-base text-navy">₹{Number(r.amount).toLocaleString('en-IN', { maximumFractionDigits: 2 })}</strong>)}
+            {row('Amount received', <strong className="text-base text-navy">{inr(r.amount)}</strong>)}
+            {r.balance !== undefined && row('Remaining balance', <span className="font-semibold">{inr(r.balance)}</span>)}
             {row('Received by', r.received_by)}
           </tbody>
         </table>
+
+        {r.headSummary?.length > 0 && (
+          <div className="rounded-xl border border-[var(--navy-border)] p-3 text-xs">
+            <p className="mb-1.5 font-bold uppercase tracking-wider text-muted">Fee head summary</p>
+            <div className="space-y-1">
+              {r.headSummary.map((h) => (
+                <div key={h.head} className="flex justify-between">
+                  <span>{h.head}</span>
+                  <span className="font-semibold">{inr(h.total)}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         <button type="button" className="btn w-full print:hidden" onClick={() => window.print()}>
           <IconPrint className="h-4 w-4" /> Print receipt

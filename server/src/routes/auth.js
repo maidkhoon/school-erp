@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs'
 import crypto from 'node:crypto'
 import { q, audit } from '../db.js'
 import { sendMail } from '../mail.js'
+import { sendSms, normalizePhone } from '../sms.js'
 import { signToken, requireAuth, requireAdmin, requireSchool, throttle, recordFail, clearFails } from '../auth.js'
 
 const r = Router()
@@ -70,12 +71,64 @@ r.post('/reset', async (req, res) => {
   res.json({ ok: true })
 })
 
+// ---- Phone + OTP login ----
+r.post('/otp/request', async (req, res) => {
+  const { school = '', phone = '' } = req.body || {}
+  const slug = String(school).trim().toLowerCase()
+  const norm = normalizePhone(phone)
+  if (!norm) return res.status(400).json({ error: 'Enter a valid 10-digit mobile number' })
+  const key = `otp|${norm}|${req.ip}`
+  if (throttle(key)) return res.status(429).json({ error: 'Too many OTP requests. Try again in 15 minutes.' })
+  recordFail(key)
+  const { rows } = await q(
+    `SELECT u.id, u.name, u.phone FROM users u LEFT JOIN schools s ON s.id=u.school_id
+     WHERE u.phone=$1 AND (($2 = '' AND u.school_id IS NULL) OR s.slug = $2) AND u.active LIMIT 1`,
+    [norm, slug],
+  )
+  const u = rows[0]
+  if (u) {
+    const code = String(crypto.randomInt(100000, 1000000))
+    await q('DELETE FROM otp_codes WHERE user_id=$1 AND used_at IS NULL', [u.id])
+    await q("INSERT INTO otp_codes (user_id, code_hash, expires_at) VALUES ($1,$2, now() + interval '10 minutes')", [u.id, sha(code)])
+    await sendSms({ to: norm, type: 'otp', message: `Your FTAS School ERP login OTP is ${code}. Valid for 10 minutes.` }).catch((e) => console.error('OTP sms failed:', e.message))
+    if (process.env.EXPOSE_DEV_OTP === 'true') return res.json({ ok: true, message: 'OTP sent if the mobile number is registered.', devCode: code })
+  }
+  res.json({ ok: true, message: 'If that mobile number is registered, a 6-digit OTP has been sent.' })
+})
+
+r.post('/otp/verify', async (req, res) => {
+  const { school = '', phone = '', code = '' } = req.body || {}
+  const slug = String(school).trim().toLowerCase()
+  const norm = normalizePhone(phone)
+  const cleanCode = String(code || '').trim()
+  if (!norm || !/^\d{6}$/.test(cleanCode)) return res.status(400).json({ error: 'Enter your mobile number and 6-digit OTP' })
+  const key = `otp_v|${norm}|${req.ip}`
+  if (throttle(key)) return res.status(429).json({ error: 'Too many attempts. Try again in 15 minutes.' })
+  const { rows } = await q(
+    `SELECT u.*, s.name AS school_name, s.slug AS school_slug, s.logo, s.brand_color, s.address AS school_address, s.phone AS school_phone
+     FROM users u LEFT JOIN schools s ON s.id=u.school_id
+     WHERE u.phone=$1 AND (($2 = '' AND u.school_id IS NULL) OR s.slug = $2) AND u.active LIMIT 1`,
+    [norm, slug],
+  )
+  const u = rows[0]
+  if (!u) { recordFail(key); return res.status(401).json({ error: 'Invalid mobile number or OTP' }) }
+  const otp = (await q('SELECT id, code_hash, attempts FROM otp_codes WHERE user_id=$1 AND used_at IS NULL AND expires_at>now() ORDER BY id DESC LIMIT 1', [u.id])).rows[0]
+  if (!otp || otp.attempts >= 5 || otp.code_hash !== sha(cleanCode)) {
+    if (otp) await q('UPDATE otp_codes SET attempts = attempts + 1 WHERE id=$1', [otp.id])
+    recordFail(key)
+    return res.status(401).json({ error: 'Invalid or expired OTP' })
+  }
+  await q('UPDATE otp_codes SET used_at=now() WHERE id=$1', [otp.id])
+  clearFails(key)
+  res.json({ token: signToken(u), user: publicUser(u) })
+})
+
 r.get('/me', requireAuth, (req, res) => res.json({ user: publicUser(req.user) }))
 
 // ---- user management (school admin; only users of the same school) ----
 r.get('/users', requireAuth, requireSchool, requireAdmin, async (req, res) => {
   const { rows } = await q(`
-    SELECT u.id, u.name, u.username, u.role, u.active, u.email,
+    SELECT u.id, u.name, u.username, u.role, u.active, u.email, u.phone,
            COALESCE(array_agg(tc.class_id) FILTER (WHERE tc.class_id IS NOT NULL), '{}') AS class_ids
     FROM users u LEFT JOIN teacher_classes tc ON tc.user_id = u.id
     WHERE u.school_id=$1
@@ -90,14 +143,16 @@ async function setClasses(userId, schoolId, classIds) {
 }
 
 r.post('/users', requireAuth, requireSchool, requireAdmin, async (req, res) => {
-  const { name, username, password, role = 'teacher', classIds = [], email } = req.body || {}
+  const { name, username, password, role = 'teacher', classIds = [], email, phone } = req.body || {}
   if (!name || !username || !password || String(password).length < 8) return res.status(400).json({ error: 'Name, username and a password of 8+ characters are required' })
   if (!SCHOOL_ROLES.includes(role)) return res.status(400).json({ error: 'Invalid role' })
   const mail = email ? cleanEmail(email) : null
   if (email && !mail) return res.status(400).json({ error: 'That email address does not look right' })
+  const normPhone = phone ? normalizePhone(phone) : null
+  if (phone && !normPhone) return res.status(400).json({ error: 'Phone number must be 10 digits' })
   try {
     const hash = await bcrypt.hash(String(password), 10)
-    const { rows } = await q('INSERT INTO users (school_id, name, username, password_hash, role, email) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id', [req.user.school_id, name.trim(), username.trim(), hash, role, mail])
+    const { rows } = await q('INSERT INTO users (school_id, name, username, password_hash, role, email, phone) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id', [req.user.school_id, name.trim(), username.trim(), hash, role, mail, normPhone])
     if (classIds.length) await setClasses(rows[0].id, req.user.school_id, classIds)
     audit(req, 'user.create', 'user', rows[0].id, { username: username.trim(), role })
     res.status(201).json({ id: rows[0].id })
@@ -111,11 +166,16 @@ r.put('/users/:id', requireAuth, requireSchool, requireAdmin, async (req, res) =
   const id = Number(req.params.id)
   const { rows: found } = await q('SELECT id FROM users WHERE id=$1 AND school_id=$2', [id, req.user.school_id])
   if (!found[0]) return res.status(404).json({ error: 'User not found' })
-  const { name, active, password, classIds, email } = req.body || {}
+  const { name, active, password, classIds, email, phone } = req.body || {}
   if (email !== undefined) {
     const mail = email ? cleanEmail(email) : null
     if (email && !mail) return res.status(400).json({ error: 'That email address does not look right' })
     await q('UPDATE users SET email=$1 WHERE id=$2', [mail, id])
+  }
+  if (phone !== undefined) {
+    const normPhone = phone ? normalizePhone(phone) : null
+    if (phone && !normPhone) return res.status(400).json({ error: 'Phone number must be 10 digits' })
+    await q('UPDATE users SET phone=$1 WHERE id=$2', [normPhone, id])
   }
   if (name !== undefined) await q('UPDATE users SET name=$1 WHERE id=$2', [name, id])
   if (active !== undefined) {

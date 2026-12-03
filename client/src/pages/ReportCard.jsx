@@ -16,6 +16,8 @@ export default function ReportCard() {
 
   const { card, subjects, student } = d
   const b = getBranding()
+  const hasSplit = subjects.some((s) => s.theory_max != null)
+  const coEntries = Object.entries(card?.coGrades || {}).filter(([, v]) => v)
 
   return (
     <main className="mx-auto my-6 max-w-2xl px-4 print:my-0 print:px-0">
@@ -37,7 +39,15 @@ export default function ReportCard() {
         </dl>
 
         <table className="w-full text-sm">
-          <thead><tr><th className="text-left">Subject</th><th className="text-center">Max</th><th className="text-center">Pass</th><th className="text-center">Obtained</th></tr></thead>
+          <thead>
+            <tr>
+              <th className="text-left">Subject</th>
+              <th className="text-center">Max</th>
+              <th className="text-center">Pass</th>
+              {hasSplit && <th className="text-center">Theory / Int.</th>}
+              <th className="text-center">Obtained</th>
+            </tr>
+          </thead>
           <tbody>
             {subjects.map((s, i) => {
               const c = card.cells[i]
@@ -46,6 +56,11 @@ export default function ReportCard() {
                   <td className="font-medium text-ink">{s.subject}</td>
                   <td className="text-center text-muted">{s.max_marks}</td>
                   <td className="text-center text-muted">{s.pass_marks}</td>
+                  {hasSplit && (
+                    <td className="text-center text-xs text-muted">
+                      {s.theory_max != null && c && !c.absent && c.theoryMarks != null ? `${c.theoryMarks} + ${c.internalMarks ?? 0}` : '—'}
+                    </td>
+                  )}
                   <td className={`text-center font-semibold ${c?.failed ? 'text-danger' : 'text-ink'}`}>{c ? (c.absent ? 'AB' : c.marks) : '-'}</td>
                 </tr>
               )
@@ -54,6 +69,7 @@ export default function ReportCard() {
               <td>Total</td>
               <td className="text-center">{d.maxTotal}</td>
               <td />
+              {hasSplit && <td />}
               <td className="text-center text-navy">{card.total}</td>
             </tr>
           </tbody>
@@ -72,6 +88,18 @@ export default function ReportCard() {
             </div>
           ))}
         </div>
+
+        {(coEntries.length > 0 || card?.remark) && (
+          <div className="space-y-2 rounded-xl border border-[var(--navy-border)] p-3.5 text-sm">
+            {coEntries.length > 0 && (
+              <div className="flex flex-wrap gap-3">
+                <span className="font-semibold text-navy">Co-scholastic:</span>
+                {coEntries.map(([area, g]) => <span key={area}>{area}: <b>{g}</b></span>)}
+              </div>
+            )}
+            {card?.remark && <p><span className="font-semibold text-navy">Teacher remark:</span> {card.remark}</p>}
+          </div>
+        )}
 
         <p className="text-xs text-muted">AB = absent. A student passes only if every subject is at or above its pass marks.</p>
 

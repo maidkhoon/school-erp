@@ -40,10 +40,29 @@ export default function Billing() {
     } catch (x) { setMsg({ err: true, text: x.message }) } finally { setBusy(false) }
   }
 
+  async function subscribe() {
+    setBusy(true); setMsg(null)
+    try {
+      await loadCheckout()
+      const s = await api('/billing/subscribe', { method: 'POST' })
+      new window.Razorpay({
+        key: s.keyId,
+        subscription_id: s.subscriptionId,
+        name: getBranding().name || 'School auto-renew subscription',
+        description: `Monthly auto-renew · ${b.plan_name} plan`,
+        handler: () => {
+          setMsg({ text: 'Auto-renew subscription authorized. Access updates automatically on charge.' })
+          load()
+        },
+        modal: { ondismiss: () => setBusy(false) },
+      }).open()
+    } catch (x) { setMsg({ err: true, text: x.message }) } finally { setBusy(false) }
+  }
+
   if (!b) return msg ? <Alert msg={msg} /> : <Skeleton rows={5} />
   return (
     <div className="space-y-5">
-      <PageHeader title="Subscription & billing" subtitle="Manage your school's plan, online renewal, and payment receipts." />
+      <PageHeader title="Subscription & billing" subtitle="Manage your school's plan, manual or auto-renew payments, and receipts." />
       <Alert msg={msg} />
 
       <section className="card space-y-4" aria-label="Subscription">
@@ -52,9 +71,12 @@ export default function Billing() {
             <p className="text-xs font-semibold uppercase tracking-wider text-muted">Current plan</p>
             <h3 className="text-xl font-bold text-navy">{b.plan_name}</h3>
           </div>
-          <Badge tone={b.valid_until ? 'brand' : 'success'}>
-            {b.valid_until ? `Paid until ${day(b.valid_until)}` : 'No expiry date'}
-          </Badge>
+          <div className="flex flex-wrap gap-2">
+            {b.razorpay_subscription_id && <Badge tone="success">Auto-renew active</Badge>}
+            <Badge tone={b.valid_until ? 'brand' : 'success'}>
+              {b.valid_until ? `Paid until ${day(b.valid_until)}` : 'No expiry date'}
+            </Badge>
+          </div>
         </div>
         {b.price_monthly ? <p className="text-sm text-muted">{inr(b.price_monthly)} per month</p> : null}
 
@@ -67,6 +89,9 @@ export default function Billing() {
             </Field>
             <button type="button" className="btn btn-saf" disabled={busy} onClick={pay}>
               {busy ? 'Please wait…' : `Pay ${inr(b.price_monthly * months)}`}
+            </button>
+            <button type="button" className="btn btn-alt" disabled={busy} onClick={subscribe}>
+              Set up monthly auto-renew
             </button>
           </div>
         ) : (

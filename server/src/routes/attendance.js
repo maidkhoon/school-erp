@@ -1,5 +1,6 @@
 import { Router } from 'express'
-import { q, tx, todayIST, audit } from '../db.js'
+import { q, pool, tx, todayIST, audit } from '../db.js'
+import { sendSms, normalizePhone } from '../sms.js'
 import { requireAuth, requireAdmin, requireSchool, notParent, canAccessClass } from '../auth.js'
 
 const r = Router()
@@ -55,6 +56,28 @@ r.put('/attendance', async (req, res) => {
     }
     await c.query('COMMIT')
     audit(req, 'attendance.save', 'class', classId, { date, count: records.length })
+    if (process.env.AUTO_ABSENT_ALERT === 'true') {
+      const absentIds = records.filter((x) => x.status === 'A').map((x) => Number(x.studentId))
+      if (absentIds.length) {
+        const { rows: sts } = await q(
+          `SELECT s.id, s.name, s.guardian_name, s.guardian_phone, sc.name AS school_name
+           FROM students s JOIN schools sc ON sc.id=s.school_id
+           WHERE s.id = ANY($1::int[]) AND s.school_id=$2
+             AND NOT EXISTS (SELECT 1 FROM alert_log l WHERE l.student_id=s.id AND l.date=$3 AND l.channel='sms')`,
+          [absentIds, req.user.school_id, date],
+        )
+        for (const s of sts) {
+          const to = normalizePhone(s.guardian_phone)
+          if (!to) continue
+          sendSms({
+            to,
+            type: 'absent_alert',
+            message: `Namaste ${s.guardian_name || ''}, ${s.name} is absent today (${date}). - ${s.school_name}`,
+          }).then(() => pool.query("INSERT INTO alert_log (student_id,date,channel,sent_by) VALUES ($1,$2,'sms',$3) ON CONFLICT DO NOTHING", [s.id, date, req.user.id]))
+            .catch((e) => console.error('auto absent sms failed:', e.message))
+        }
+      }
+    }
     res.json({ ok: true, saved: records.length })
   } catch (e) {
     await c.query('ROLLBACK')

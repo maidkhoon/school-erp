@@ -52,3 +52,4 @@ jobs:
           npm run test:errors
           npm run test:chat
           npm run test:progress
+          npm run test:extensions

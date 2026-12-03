@@ -22,6 +22,33 @@
   --shadow-bar: 0 -2px 10px rgba(15, 39, 66, 0.07);
 }
 
+[data-theme="dark"] {
+  --color-cream: #0e141d;
+  --color-surface: #161f2c;
+  --color-surface-2: #1f2a3a;
+  --color-ink: #eef2f7;
+  --color-muted: #9aa7b8;
+  --navy-soft: color-mix(in srgb, var(--color-navy) 28%, #161f2c);
+  --navy-tint: color-mix(in srgb, var(--color-navy) 40%, #161f2c);
+  --navy-border: rgba(255, 255, 255, 0.12);
+}
+
+[data-theme="dark"] .inp,
+[data-theme="dark"] .btn-alt {
+  background: var(--color-surface-2);
+  color: var(--color-ink);
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+[data-theme="dark"] .text-navy {
+  color: #e2e8f0;
+}
+
+[data-theme="dark"] .bg-white,
+[data-theme="dark"] .bg-white\/95 {
+  background-color: var(--color-surface);
+}
+
 html {
   -webkit-tap-highlight-color: transparent;
 }
@@ -160,6 +187,8 @@ th {
   }
 
   .card {
+    background: #fff !important;
+    color: #000 !important;
     box-shadow: none !important;
   }
 }

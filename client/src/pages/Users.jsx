@@ -6,8 +6,8 @@ export default function Users() {
   const [users, setUsers] = useState([])
   const [classes, setClasses] = useState([])
   const [msg, setMsg] = useState(null)
-  const [modal, setModal] = useState(null) // { kind: 'email' | 'pw', user }
-  const blank = { name: '', username: '', password: '', email: '', role: 'teacher', classIds: [] }
+  const [modal, setModal] = useState(null) // { kind: 'email' | 'phone' | 'pw', user }
+  const blank = { name: '', username: '', password: '', email: '', phone: '', role: 'teacher', classIds: [] }
   const [nu, setNu] = useState(blank)
 
   const load = useCallback(() => { api('/auth/users').then(setUsers); api('/classes').then(setClasses) }, [])
@@ -49,6 +49,7 @@ export default function Users() {
         <Field id="uu" label="Username *"><input id="uu" className="inp" value={nu.username} onChange={(e) => setNu({ ...nu, username: e.target.value })} required autoComplete="off" /></Field>
         <Field id="up" label="Password * (8+ chars)"><input id="up" type="password" minLength={8} className="inp" value={nu.password} onChange={(e) => setNu({ ...nu, password: e.target.value })} required autoComplete="new-password" /></Field>
         <Field id="ue" label="Email (for password reset)"><input id="ue" type="email" className="inp" value={nu.email} onChange={(e) => setNu({ ...nu, email: e.target.value })} autoComplete="off" /></Field>
+        <Field id="uph" label="Mobile (for OTP login)"><input id="uph" type="tel" className="inp" value={nu.phone} onChange={(e) => setNu({ ...nu, phone: e.target.value })} placeholder="10-digit mobile" /></Field>
         <Field id="ur" label="Role">
           <select id="ur" className="inp" value={nu.role} onChange={(e) => setNu({ ...nu, role: e.target.value })}>
             <option value="teacher">Teacher</option>
@@ -84,10 +85,11 @@ export default function Users() {
                   <span className="text-sm text-muted">@{u.username}</span>
                   <Badge tone="brand">{u.role}</Badge>
                   {!u.active && <Badge tone="danger">Disabled</Badge>}
-                  <span className="text-xs text-muted">{u.email || 'no email'}</span>
+                  <span className="text-xs text-muted">{u.email || 'no email'} · {u.phone || 'no mobile'}</span>
                 </div>
                 <div className="flex flex-wrap gap-3 text-sm">
                   <button type="button" className="font-medium text-navy underline" onClick={() => setModal({ kind: 'email', user: u })}>Email</button>
+                  <button type="button" className="font-medium text-navy underline" onClick={() => setModal({ kind: 'phone', user: u })}>Mobile</button>
                   <button type="button" className="font-medium text-navy underline" onClick={() => setModal({ kind: 'pw', user: u })}>Reset password</button>
                   <button type="button" className="font-medium text-navy underline" onClick={() => patch(u.id, { active: !u.active }, u.active ? 'Login disabled.' : 'Login enabled.')}>
                     {u.active ? 'Disable' : 'Enable'}
@@ -123,6 +125,22 @@ export default function Users() {
           const u = modal.user
           setModal(null)
           patch(u.id, { email: val.trim() }, 'Email saved.')
+        }}
+      />
+
+      <PromptModal
+        open={modal?.kind === 'phone'}
+        onClose={() => setModal(null)}
+        title={`Mobile for ${modal?.user?.username}`}
+        label="10-digit mobile number"
+        hint="Used for OTP sign in. Leave empty to remove."
+        type="tel"
+        required={false}
+        defaultValue={modal?.user?.phone || ''}
+        onSubmit={(val) => {
+          const u = modal.user
+          setModal(null)
+          patch(u.id, { phone: val.trim() }, 'Mobile number saved.')
         }}
       />
 

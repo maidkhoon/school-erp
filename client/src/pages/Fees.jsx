@@ -63,7 +63,7 @@ function Collect() {
           <input id="fs" className="inp" value={term} onChange={(e) => setTerm(e.target.value)} autoComplete="off" placeholder="Type at least 2 characters…" />
         </Field>
         {found.length > 0 && (
-          <ul className="mt-2 divide-y divide-[var(--navy-border)] rounded-xl border border-[var(--navy-border)] bg-white">
+          <ul className="mt-2 divide-y divide-[var(--navy-border)] rounded-xl border border-[var(--navy-border)] bg-surface">
             {found.map((s) => (
               <li key={s.id}>
                 <button type="button" className="w-full px-3.5 py-2.5 text-left text-sm hover:bg-[var(--navy-soft)]" onClick={() => open(s.id)}>
@@ -89,6 +89,14 @@ function Collect() {
             </div>
           </div>
 
+          {led.headSummary?.length > 0 && (
+            <div className="card flex flex-wrap gap-2 !py-3">
+              {led.headSummary.map((h) => (
+                <Badge key={h.head} tone="neutral">{h.head}: {inr(h.total)}</Badge>
+              ))}
+            </div>
+          )}
+
           <form onSubmit={takePayment} className="card grid gap-3 sm:grid-cols-2 lg:grid-cols-5 lg:items-end" aria-label="Take payment">
             <Field id="pa" label="Amount (₹)"><input id="pa" type="number" min="0.01" step="0.01" className="inp" value={pay.amount} onChange={(e) => setPay({ ...pay, amount: e.target.value })} required /></Field>
             <Field id="pm" label="Mode">
@@ -111,7 +119,7 @@ function Collect() {
                     <td className="font-medium">#{p.receipt_no}</td>
                     <td>{p.paid_on}</td>
                     <td className="font-semibold">{inr(p.amount)}</td>
-                    <td className="uppercase text-xs">{p.mode}</td>
+                    <td className="text-xs uppercase">{p.mode}</td>
                     <td className="text-muted">{p.voided_at ? `VOID: ${p.void_reason}` : p.note}</td>
                     <td className="whitespace-nowrap text-right">
                       {!p.voided_at && (
@@ -240,6 +248,8 @@ function Setup() {
   const [amounts, setAmounts] = useState({})
   const [name, setName] = useState('')
   const [gen, setGen] = useState({ period: todayIST().slice(0, 7), dueDate: '' })
+  const [inst, setInst] = useState({ label: 'Annual Fee', totalAmount: '', count: '4', firstDueDate: todayIST() })
+  const [late, setLate] = useState({ period: todayIST().slice(0, 7), amount: '100' })
   const [msg, setMsg] = useState(null)
 
   const loadHeads = useCallback(() => api('/fees/heads').then(setHeads), [])
@@ -285,13 +295,50 @@ function Setup() {
 
       <form className="card flex flex-wrap items-end gap-3" aria-label="Generate charges" onSubmit={(e) => { e.preventDefault(); run(() => api('/fees/charges/generate', { method: 'POST', body: { classId: Number(classId), period: gen.period, dueDate: gen.dueDate || undefined } }), (r) => `${r.created} charges created${r.created ? '' : ' (already generated for this period)'}.`) }}>
         <div className="w-full">
-          <h3 className="text-base font-bold text-navy">Generate charges for selected class</h3>
+          <h3 className="text-base font-bold text-navy">Generate monthly/periodic charges for selected class</h3>
           <p className="text-xs text-muted">Creates one charge per fee head for every active student. Running it again for the same period never double-charges.</p>
         </div>
         <Field id="gp" label="Period" className="w-36"><input id="gp" className="inp" value={gen.period} onChange={(e) => setGen({ ...gen, period: e.target.value })} maxLength={20} placeholder="2026-04" required /></Field>
         <Field id="gd" label="Due date"><input id="gd" type="date" className="inp" value={gen.dueDate} onChange={(e) => setGen({ ...gen, dueDate: e.target.value })} /></Field>
         <button className="btn" disabled={!classId}>Generate</button>
       </form>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <form
+          className="card grid gap-3 sm:grid-cols-2"
+          aria-label="Generate installments"
+          onSubmit={(e) => {
+            e.preventDefault()
+            run(() => api('/fees/charges/installments', { method: 'POST', body: { classId: Number(classId), ...inst } }), (r) => `${r.created} installment charges created.`)
+          }}
+        >
+          <h3 className="text-base font-bold text-navy sm:col-span-2">Create installment schedule (selected class)</h3>
+          <Field id="il" label="Label"><input id="il" className="inp" value={inst.label} onChange={(e) => setInst({ ...inst, label: e.target.value })} required /></Field>
+          <Field id="ia" label="Total amount (₹)"><input id="ia" type="number" min="1" step="0.01" className="inp" value={inst.totalAmount} onChange={(e) => setInst({ ...inst, totalAmount: e.target.value })} required /></Field>
+          <Field id="ic" label="Installments (2–12)"><input id="ic" type="number" min="2" max="12" className="inp" value={inst.count} onChange={(e) => setInst({ ...inst, count: e.target.value })} required /></Field>
+          <Field id="idue" label="First due date"><input id="idue" type="date" className="inp" value={inst.firstDueDate} onChange={(e) => setInst({ ...inst, firstDueDate: e.target.value })} required /></Field>
+          <div className="sm:col-span-2"><button className="btn btn-alt" disabled={!classId}>Create installments</button></div>
+        </form>
+
+        <form
+          className="card flex flex-col justify-between gap-3"
+          aria-label="Apply late fees"
+          onSubmit={(e) => {
+            e.preventDefault()
+            run(() => api('/fees/charges/late-fee', { method: 'POST', body: { classId: classId ? Number(classId) : undefined, ...late } }), (r) => `Late fee applied to ${r.applied} overdue student(s).`)
+          }}
+        >
+          <div>
+            <h3 className="text-base font-bold text-navy">Apply late fee to overdue students</h3>
+            <p className="mt-0.5 text-xs text-muted">Applies once per period to students in the selected class with unpaid past-due charges.</p>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field id="lp" label="Period"><input id="lp" className="inp" value={late.period} onChange={(e) => setLate({ ...late, period: e.target.value })} maxLength={20} required /></Field>
+            <Field id="la" label="Late fee (₹)"><input id="la" type="number" min="1" step="0.01" className="inp" value={late.amount} onChange={(e) => setLate({ ...late, amount: e.target.value })} required /></Field>
+          </div>
+          <div><button className="btn btn-alt">Apply late fee</button></div>
+        </form>
+      </div>
     </div>
   )
 }
@@ -344,7 +391,7 @@ export default function Fees() {
   const [tab, setTab] = useState('collect')
   return (
     <div className="space-y-5">
-      <PageHeader title="Fees & receipts" subtitle="Collect payments, track dues, configure fee heads, and view collection reports." />
+      <PageHeader title="Fees & receipts" subtitle="Collect payments, track dues, configure installments & late fees, and view collection reports." />
       <Tabs items={TABS} value={tab} onChange={setTab} label="Fees sections" />
       {tab === 'collect' && <Collect />}
       {tab === 'dues' && <Dues />}

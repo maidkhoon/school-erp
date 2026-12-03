@@ -472,3 +472,162 @@ END $$;
 
 -- Assessment type of a teacher's rating set: FA = Formative, SA = Summative. Only the teacher sets it (routes/progress.js); home ratings leave it NULL.
 ALTER TABLE progress_ratings ADD COLUMN IF NOT EXISTS assessment_type TEXT CHECK (assessment_type IN ('FA','SA'));
+
+-- ===== Phase 2-5 Extensions: OTP login, exam split/remarks, parent online fees, and school operations modules =====
+ALTER TABLE users ADD COLUMN IF NOT EXISTS phone TEXT;
+CREATE INDEX IF NOT EXISTS users_phone_idx ON users (school_id, phone) WHERE phone IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS otp_codes (
+  id         SERIAL PRIMARY KEY,
+  user_id    INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  code_hash  TEXT NOT NULL,
+  attempts   INT NOT NULL DEFAULT 0,
+  expires_at TIMESTAMPTZ NOT NULL,
+  used_at    TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+ALTER TABLE otp_codes ENABLE ROW LEVEL SECURITY; -- owner connection only, like password_resets
+
+-- Exams: optional theory/internal split + remarks & co-scholastic grades
+ALTER TABLE exam_subjects ADD COLUMN IF NOT EXISTS theory_max INT;
+ALTER TABLE exam_subjects ADD COLUMN IF NOT EXISTS internal_max INT;
+ALTER TABLE marks ADD COLUMN IF NOT EXISTS theory_marks NUMERIC(6,2);
+ALTER TABLE marks ADD COLUMN IF NOT EXISTS internal_marks NUMERIC(6,2);
+
+CREATE TABLE IF NOT EXISTS exam_student_notes (
+  school_id  INT NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
+  exam_id    INT NOT NULL REFERENCES exams(id) ON DELETE CASCADE,
+  student_id INT NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+  remark     TEXT,
+  co_grades  JSONB NOT NULL DEFAULT '{}'::jsonb,
+  updated_by INT REFERENCES users(id) ON DELETE SET NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (exam_id, student_id)
+);
+
+-- Parent online fee payments + school subscription recurring id
+ALTER TABLE schools ADD COLUMN IF NOT EXISTS razorpay_subscription_id TEXT;
+CREATE TABLE IF NOT EXISTS fee_razorpay_orders (
+  order_id       TEXT PRIMARY KEY,
+  school_id      INT NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
+  student_id     INT NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+  user_id        INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  amount_paise   INT NOT NULL CHECK (amount_paise > 0),
+  status         TEXT NOT NULL DEFAULT 'created' CHECK (status IN ('created','paid')),
+  payment_id     TEXT,
+  fee_payment_id INT REFERENCES fee_payments(id) ON DELETE SET NULL,
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Admissions (enquiry -> applied -> admitted -> student row)
+CREATE TABLE IF NOT EXISTS admissions (
+  id             SERIAL PRIMARY KEY,
+  school_id      INT NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
+  applicant_name TEXT NOT NULL,
+  class_id       INT REFERENCES classes(id) ON DELETE SET NULL,
+  guardian_name  TEXT,
+  guardian_phone TEXT,
+  previous_school TEXT,
+  notes          TEXT,
+  status         TEXT NOT NULL DEFAULT 'enquiry' CHECK (status IN ('enquiry','applied','admitted','rejected')),
+  student_id     INT REFERENCES students(id) ON DELETE SET NULL,
+  created_by     INT REFERENCES users(id) ON DELETE SET NULL,
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Weekly class timetable
+CREATE TABLE IF NOT EXISTS timetable_slots (
+  id           SERIAL PRIMARY KEY,
+  school_id    INT NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
+  class_id     INT NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
+  day_of_week  INT NOT NULL CHECK (day_of_week BETWEEN 1 AND 6), -- 1=Mon .. 6=Sat
+  period_no    INT NOT NULL CHECK (period_no BETWEEN 1 AND 12),
+  start_time   TEXT,
+  end_time     TEXT,
+  subject      TEXT NOT NULL,
+  teacher_id   INT REFERENCES users(id) ON DELETE SET NULL,
+  UNIQUE (class_id, day_of_week, period_no)
+);
+
+-- Library catalog & issue/return register
+CREATE TABLE IF NOT EXISTS library_books (
+  id        SERIAL PRIMARY KEY,
+  school_id INT NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
+  title     TEXT NOT NULL,
+  author    TEXT,
+  isbn      TEXT,
+  copies    INT NOT NULL DEFAULT 1 CHECK (copies >= 1),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS library_issues (
+  id          SERIAL PRIMARY KEY,
+  school_id   INT NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
+  book_id     INT NOT NULL REFERENCES library_books(id) ON DELETE CASCADE,
+  student_id  INT NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+  issued_on   DATE NOT NULL,
+  due_on      DATE NOT NULL,
+  returned_on DATE,
+  issued_by   INT REFERENCES users(id) ON DELETE SET NULL
+);
+
+-- Transport routes & student assignment
+CREATE TABLE IF NOT EXISTS transport_routes (
+  id          SERIAL PRIMARY KEY,
+  school_id   INT NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
+  name        TEXT NOT NULL,
+  vehicle_no  TEXT,
+  driver_name TEXT,
+  driver_phone TEXT,
+  stops       TEXT,
+  monthly_fee NUMERIC(10,2) NOT NULL DEFAULT 0 CHECK (monthly_fee >= 0),
+  UNIQUE (school_id, name)
+);
+CREATE TABLE IF NOT EXISTS student_transport (
+  school_id  INT NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
+  student_id INT NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+  route_id   INT NOT NULL REFERENCES transport_routes(id) ON DELETE CASCADE,
+  stop_name  TEXT,
+  PRIMARY KEY (student_id)
+);
+
+-- Staff HR & Payroll
+CREATE TABLE IF NOT EXISTS staff_salaries (
+  school_id  INT NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
+  staff_id   INT NOT NULL REFERENCES staff(id) ON DELETE CASCADE,
+  basic      NUMERIC(10,2) NOT NULL DEFAULT 0 CHECK (basic >= 0),
+  allowances NUMERIC(10,2) NOT NULL DEFAULT 0 CHECK (allowances >= 0),
+  deductions NUMERIC(10,2) NOT NULL DEFAULT 0 CHECK (deductions >= 0),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (staff_id)
+);
+CREATE TABLE IF NOT EXISTS staff_payslips (
+  id         SERIAL PRIMARY KEY,
+  school_id  INT NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
+  staff_id   INT NOT NULL REFERENCES staff(id) ON DELETE CASCADE,
+  month      TEXT NOT NULL CHECK (month ~ '^\d{4}-\d{2}$'),
+  basic      NUMERIC(10,2) NOT NULL,
+  allowances NUMERIC(10,2) NOT NULL,
+  deductions NUMERIC(10,2) NOT NULL,
+  net_pay    NUMERIC(10,2) NOT NULL,
+  paid_on    DATE,
+  note       TEXT,
+  created_by INT REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (staff_id, month)
+);
+
+-- Enable RLS on all new tenant tables
+DO $$
+DECLARE t TEXT;
+BEGIN
+  FOREACH t IN ARRAY ARRAY[
+    'exam_student_notes','fee_razorpay_orders','admissions','timetable_slots',
+    'library_books','library_issues','transport_routes','student_transport',
+    'staff_salaries','staff_payslips'
+  ]
+  LOOP
+    EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
+    EXECUTE format('DROP POLICY IF EXISTS tenant_isolation ON %I', t);
+    EXECUTE format('CREATE POLICY tenant_isolation ON %I USING (school_id = app_school()) WITH CHECK (school_id = app_school())', t);
+  END LOOP;
+END $$;

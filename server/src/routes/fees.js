@@ -101,6 +101,87 @@ r.post('/charges', async (req, res) => {
   res.status(201).json({ id: rows[0].id })
 })
 
+// Split a total amount into N equal installments with monthly due dates for a class or one student
+r.post('/charges/installments', async (req, res) => {
+  const { classId, studentId, label, totalAmount, count, firstDueDate } = req.body || {}
+  const n = Number(count)
+  const total = money(totalAmount)
+  const cleanLabel = String(label || '').trim()
+  if (!cleanLabel || !(total > 0) || !Number.isInteger(n) || n < 2 || n > 12 || !isDate(firstDueDate)) {
+    return res.status(400).json({ error: 'Label, positive total amount, 2-12 installments, and valid first due date are required' })
+  }
+  let targetStudents = []
+  if (studentId) {
+    const st = await q('SELECT id FROM students WHERE id=$1 AND school_id=$2 AND active', [Number(studentId), req.user.school_id])
+    if (!st.rows.length) return res.status(404).json({ error: 'Student not found' })
+    targetStudents = st.rows.map((x) => x.id)
+  } else if (classId) {
+    const sts = await q('SELECT id FROM students WHERE class_id=$1 AND school_id=$2 AND active', [Number(classId), req.user.school_id])
+    if (!sts.rows.length) return res.status(400).json({ error: 'No active students in this class' })
+    targetStudents = sts.rows.map((x) => x.id)
+  } else {
+    return res.status(400).json({ error: 'Select a class or a student' })
+  }
+
+  const totalPaise = Math.round(total * 100)
+  const basePaise = Math.floor(totalPaise / n)
+  const rem = totalPaise - basePaise * n
+  const addMonths = (ymd, m) => {
+    const d = new Date(`${ymd}T00:00:00Z`)
+    d.setUTCMonth(d.getUTCMonth() + m)
+    return d.toISOString().slice(0, 10)
+  }
+
+  const c = await tx()
+  let created = 0
+  try {
+    for (const sid of targetStudents) {
+      for (let i = 0; i < n; i++) {
+        const amt = (basePaise + (i === n - 1 ? rem : 0)) / 100
+        const due = addMonths(firstDueDate, i)
+        await c.query(
+          'INSERT INTO fee_charges (school_id,student_id,label,period,amount,due_date,created_by) VALUES ($1,$2,$3,$4,$5,$6,$7)',
+          [req.user.school_id, sid, `${cleanLabel} (${i + 1}/${n})`, `${cleanLabel.slice(0, 12)}-${i + 1}`, amt, due, req.user.id],
+        )
+        created++
+      }
+    }
+    await c.query('COMMIT')
+  } catch (e) { await c.query('ROLLBACK'); throw e } finally { c.release() }
+  audit(req, 'fee_charges.installments', studentId ? 'student' : 'class', studentId || classId, { count: n, created })
+  res.status(201).json({ created })
+})
+
+// Apply a one-time late fee to students who have overdue unpaid charges (due_date < today and balance > 0)
+r.post('/charges/late-fee', async (req, res) => {
+  const { classId, period, amount } = req.body || {}
+  const amt = money(amount)
+  const per = String(period || '').trim()
+  if (!per || per.length > 20 || !(amt > 0)) return res.status(400).json({ error: 'Period label (max 20 chars) and positive amount required' })
+  const today = todayIST()
+  const label = `Late fee - ${per}`
+  const params = [req.user.school_id, today, label]
+  let extra = ''
+  if (classId) { params.push(Number(classId)); extra = ` AND s.class_id=$${params.length}` }
+  const { rows: overdue } = await q(
+    `SELECT s.id
+     FROM students s
+     LEFT JOIN (SELECT student_id, sum(amount) t FROM fee_charges WHERE school_id=$1 GROUP BY 1) ch ON ch.student_id=s.id
+     LEFT JOIN (SELECT student_id, sum(amount) t FROM fee_payments WHERE school_id=$1 AND voided_at IS NULL GROUP BY 1) p ON p.student_id=s.id
+     WHERE s.school_id=$1 AND s.active${extra}
+       AND COALESCE(ch.t,0) - COALESCE(p.t,0) > 0
+       AND EXISTS (SELECT 1 FROM fee_charges fc WHERE fc.student_id=s.id AND fc.due_date IS NOT NULL AND fc.due_date < $2)
+       AND NOT EXISTS (SELECT 1 FROM fee_charges fc WHERE fc.student_id=s.id AND fc.label=$3)`,
+    params,
+  )
+  for (const s of overdue) {
+    await q('INSERT INTO fee_charges (school_id,student_id,label,period,amount,created_by) VALUES ($1,$2,$3,$4,$5,$6)',
+      [req.user.school_id, s.id, label, per, amt, req.user.id])
+  }
+  audit(req, 'fee_charges.late_fee', 'school', req.user.school_id, { period: per, applied: overdue.length })
+  res.json({ applied: overdue.length })
+})
+
 // ---- student lookup + ledger ----
 r.get('/students', async (req, res) => {
   const term = `%${String(req.query.search || '').trim()}%`
@@ -117,9 +198,17 @@ r.get('/ledger/:studentId', async (req, res) => {
   if (!st.rows[0]) return res.status(404).json({ error: 'Student not found' })
   const charges = (await q('SELECT id, label, amount::float8 AS amount, due_date, created_at FROM fee_charges WHERE student_id=$1 AND school_id=$2 ORDER BY created_at, id', [id, sid])).rows
   const payments = (await q('SELECT id, receipt_no, amount::float8 AS amount, mode, paid_on, note, voided_at, void_reason FROM fee_payments WHERE student_id=$1 AND school_id=$2 ORDER BY paid_on, id', [id, sid])).rows
+  const headSummary = (await q(
+    `SELECT COALESCE(h.name, 'Other / One-off') AS head, sum(fc.amount)::float8 AS total
+     FROM fee_charges fc LEFT JOIN fee_heads h ON h.id=fc.head_id
+     WHERE fc.student_id=$1 AND fc.school_id=$2 GROUP BY 1 ORDER BY 1`,
+    [id, sid],
+  )).rows
   const cents = (arr) => arr.reduce((a, x) => a + Math.round(x.amount * 100), 0)
+  const totalCharges = cents(charges) / 100
+  const totalPaid = cents(payments.filter((p) => !p.voided_at)) / 100
   const balance = (cents(charges) - cents(payments.filter((p) => !p.voided_at))) / 100
-  res.json({ student: st.rows[0], charges, payments, balance })
+  res.json({ student: st.rows[0], charges, payments, headSummary, totalCharges, totalPaid, balance })
 })
 
 // ---- payments ----
@@ -158,13 +247,25 @@ r.post('/payments/:id/void', async (req, res) => {
 
 r.get('/payments/:id', async (req, res) => {
   const { rows } = await q(
-    `SELECT p.id, p.receipt_no, p.amount::float8 AS amount, p.mode, p.paid_on, p.note, p.voided_at,
+    `SELECT p.id, p.student_id, p.receipt_no, p.amount::float8 AS amount, p.mode, p.paid_on, p.note, p.voided_at,
             s.name AS student_name, s.admission_no, c.name AS class_name, c.section, sc.name AS school_name, u.name AS received_by
      FROM fee_payments p JOIN students s ON s.id=p.student_id LEFT JOIN classes c ON c.id=s.class_id
      JOIN schools sc ON sc.id=p.school_id LEFT JOIN users u ON u.id=p.received_by
      WHERE p.id=$1 AND p.school_id=$2`, [Number(req.params.id), req.user.school_id])
   if (!rows[0]) return res.status(404).json({ error: 'Receipt not found' })
-  res.json(rows[0])
+  const row = rows[0]
+  const headSummary = (await q(
+    `SELECT COALESCE(h.name, 'Other / One-off') AS head, sum(fc.amount)::float8 AS total
+     FROM fee_charges fc LEFT JOIN fee_heads h ON h.id=fc.head_id
+     WHERE fc.student_id=$1 AND fc.school_id=$2 GROUP BY 1 ORDER BY 1`,
+    [row.student_id, req.user.school_id],
+  )).rows
+  const bal = (await q(
+    `SELECT (COALESCE((SELECT sum(amount) FROM fee_charges WHERE student_id=$1 AND school_id=$2),0)
+            - COALESCE((SELECT sum(amount) FROM fee_payments WHERE student_id=$1 AND school_id=$2 AND voided_at IS NULL),0))::float8 AS balance`,
+    [row.student_id, req.user.school_id],
+  )).rows[0].balance
+  res.json({ ...row, headSummary, balance: bal })
 })
 
 // ---- reports ----

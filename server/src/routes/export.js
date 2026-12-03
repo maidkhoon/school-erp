@@ -20,6 +20,14 @@ const TABLES = {
   exam_subjects: 'SELECT * FROM exam_subjects WHERE school_id=$1 ORDER BY id',
   marks: 'SELECT m.* FROM marks m JOIN students s ON s.id=m.student_id WHERE s.school_id=$1 ORDER BY m.exam_subject_id, m.student_id',
   notices: 'SELECT * FROM notices WHERE school_id=$1 ORDER BY id',
+  admissions: 'SELECT * FROM admissions WHERE school_id=$1 ORDER BY id',
+  timetable_slots: 'SELECT * FROM timetable_slots WHERE school_id=$1 ORDER BY id',
+  library_books: 'SELECT * FROM library_books WHERE school_id=$1 ORDER BY id',
+  library_issues: 'SELECT * FROM library_issues WHERE school_id=$1 ORDER BY id',
+  transport_routes: 'SELECT * FROM transport_routes WHERE school_id=$1 ORDER BY id',
+  student_transport: 'SELECT * FROM student_transport WHERE school_id=$1 ORDER BY student_id',
+  staff_salaries: 'SELECT * FROM staff_salaries WHERE school_id=$1 ORDER BY staff_id',
+  staff_payslips: 'SELECT * FROM staff_payslips WHERE school_id=$1 ORDER BY id',
 }
 
 r.get('/', async (req, res) => {

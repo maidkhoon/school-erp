@@ -48,14 +48,34 @@ export async function settle(orderId, paymentId, paise) {
 const r = Router()
 
 // Razorpay calls this (no login). The signature over the raw body is the only credential.
+// Handles school subscription orders, recurring subscription charges, and parent online fee payments.
 r.post('/webhook', async (req, res) => {
   const secret = process.env.RAZORPAY_WEBHOOK_SECRET
   if (!secret) return res.status(503).json({ error: 'Webhook not configured' })
   if (!req.rawBody || !same(req.get('x-razorpay-signature') || '', hmac(secret, req.rawBody))) return res.status(400).json({ error: 'Bad signature' })
   const pay = req.body?.payload?.payment?.entity
+  const sub = req.body?.payload?.subscription?.entity
   if (['payment.captured', 'order.paid'].includes(req.body?.event) && pay?.order_id && pay?.id) {
     const out = await settle(pay.order_id, pay.id, pay.amount)
-    if (out === 'mismatch' || out === 'unknown') console.error(`razorpay webhook ${out}: order ${pay.order_id} payment ${pay.id}`)
+    if (out === 'unknown') {
+      // Also check parent fee orders
+      const { settleFeeOrder } = await import('./portal.js')
+      await settleFeeOrder(pay.order_id, pay.id, pay.amount)
+    } else if (out === 'mismatch') {
+      console.error(`razorpay webhook ${out}: order ${pay.order_id} payment ${pay.id}`)
+    }
+  }
+  if (req.body?.event === 'subscription.charged' && sub?.id && pay?.id) {
+    const c = await pool.connect()
+    try {
+      await c.query('BEGIN')
+      const sc = (await c.query('SELECT id, plan_id FROM schools WHERE razorpay_subscription_id=$1', [sub.id])).rows[0]
+      const dup = (await c.query('SELECT 1 FROM school_payments WHERE razorpay_payment_id=$1', [pay.id])).rows.length
+      if (sc && !dup) {
+        await addPayment(c, { schoolId: sc.id, amount: Number(pay.amount || 0) / 100, months: 1, planId: sc.plan_id, note: `Auto-renew ${pay.id}`, razorpayPaymentId: pay.id })
+      }
+      await c.query('COMMIT')
+    } catch (e) { await c.query('ROLLBACK').catch(() => {}); throw e } finally { c.release() }
   }
   res.json({ ok: true }) // always 200 once the signature is good, so Razorpay stops retrying events we ignore
 })
@@ -64,9 +84,38 @@ r.use(requireAuth, requireSchool, requireAdmin)
 
 // Plan, expiry, price and payment history for the admin's own school
 r.get('/', async (req, res) => {
-  const s = (await q('SELECT s.plan_id, p.name AS plan_name, p.price_monthly, s.valid_until FROM schools s JOIN plans p ON p.id=s.plan_id WHERE s.id=$1', [req.user.school_id])).rows[0]
+  const s = (await q('SELECT s.plan_id, p.name AS plan_name, p.price_monthly, s.valid_until, s.razorpay_subscription_id FROM schools s JOIN plans p ON p.id=s.plan_id WHERE s.id=$1', [req.user.school_id])).rows[0]
   const payments = (await q('SELECT id, amount::float8 AS amount, months, plan_id, paid_on, valid_to, razorpay_payment_id IS NOT NULL AS online FROM school_payments ORDER BY paid_on DESC, id DESC')).rows
   res.json({ ...s, payments, online: Boolean(keyId() && keySecret()) })
+})
+
+// Starts a recurring Razorpay Subscription for automatic monthly renewal (when RAZORPAY_PLAN_<PLANID> or dynamic plan creation is supported)
+r.post('/subscribe', async (req, res) => {
+  if (!keyId() || !keySecret()) return res.status(503).json({ error: 'Online payment is not set up yet. Contact support.' })
+  const s = (await q('SELECT s.plan_id, p.name AS plan_name, p.price_monthly FROM schools s JOIN plans p ON p.id=s.plan_id WHERE s.id=$1', [req.user.school_id])).rows[0]
+  if (!s.price_monthly) return res.status(400).json({ error: 'No price is set for your plan yet. Contact support.' })
+  const authHeader = 'Basic ' + Buffer.from(`${keyId()}:${keySecret()}`).toString('base64')
+  let planId = process.env[`RAZORPAY_PLAN_${String(s.plan_id).toUpperCase()}`]
+  if (!planId) {
+    const pr = await fetch(`${apiUrl()}/plans`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: authHeader },
+      body: JSON.stringify({ period: 'monthly', interval: 1, item: { name: `School ERP ${s.plan_name}`, amount: s.price_monthly * 100, currency: 'INR' } }),
+    }).catch(() => null)
+    const pJson = pr?.ok ? await pr.json().catch(() => null) : null
+    planId = pJson?.id
+  }
+  if (!planId) return res.status(502).json({ error: 'Could not create recurring plan with payment service.' })
+  const sr = await fetch(`${apiUrl()}/subscriptions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: authHeader },
+    body: JSON.stringify({ plan_id: planId, total_count: 60, customer_notify: 1, notes: { school_id: req.user.school_id, plan_id: s.plan_id } }),
+  }).catch(() => null)
+  const sub = sr?.ok ? await sr.json().catch(() => null) : null
+  if (!sub?.id) return res.status(502).json({ error: 'Could not create subscription. Try again.' })
+  await q('UPDATE schools SET razorpay_subscription_id=$1 WHERE id=$2', [sub.id, req.user.school_id])
+  audit(req, 'school.razorpay_subscribe', 'school', req.user.school_id, { subscriptionId: sub.id })
+  res.status(201).json({ subscriptionId: sub.id, keyId: keyId() })
 })
 
 // Starts a payment for N months of the school's current plan. The amount is computed here, never taken from the browser.

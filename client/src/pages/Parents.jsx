@@ -4,7 +4,6 @@ import { Alert, Badge, EmptyState, Field, PageHeader, PromptModal } from '../com
 
 const label = (s) => `${s.name} (${s.admission_no}${s.class_name ? `, ${s.class_name} ${s.section || ''}` : ''})`
 
-// Student search + chips. `list` is the picked students, `set` replaces them.
 function Picker({ list, set, id }) {
   const [search, setSearch] = useState('')
   const [found, setFound] = useState([])
@@ -19,7 +18,7 @@ function Picker({ list, set, id }) {
         <input id={id} className="inp" value={search} onChange={(e) => setSearch(e.target.value)} autoComplete="off" placeholder="Type at least 2 characters…" />
       </Field>
       {found.length > 0 && (
-        <ul className="mt-1.5 divide-y divide-[var(--navy-border)] rounded-xl border border-[var(--navy-border)] bg-white shadow-sm">
+        <ul className="mt-1.5 divide-y divide-[var(--navy-border)] rounded-xl border border-[var(--navy-border)] bg-surface shadow-sm">
           {found.map((s) => (
             <li key={s.id}>
               <button
@@ -48,7 +47,7 @@ function Picker({ list, set, id }) {
 function StudentLogins() {
   const [list, setList] = useState([])
   const [msg, setMsg] = useState(null)
-  const [form, setForm] = useState({ username: '', password: '' })
+  const [form, setForm] = useState({ username: '', password: '', email: '', phone: '' })
   const [picked, setPicked] = useState([])
   const [pwUser, setPwUser] = useState(null)
 
@@ -59,7 +58,7 @@ function StudentLogins() {
     e.preventDefault()
     try {
       await api('/parents/student-logins', { method: 'POST', body: { ...form, studentId: picked[0].id } })
-      setForm({ username: '', password: '' }); setPicked([]); setMsg({ text: 'Student login created. Share the school code, username, and password.' }); load()
+      setForm({ username: '', password: '', email: '', phone: '' }); setPicked([]); setMsg({ text: 'Student login created.' }); load()
     } catch (x) { setMsg({ err: true, text: x.message }) }
   }
   async function patch(id, body, ok) {
@@ -74,6 +73,8 @@ function StudentLogins() {
         <Picker id="sl" list={picked} set={(l) => setPicked(l.slice(-1))} />
         <Field id="su" label="Username *"><input id="su" className="inp" value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} required autoComplete="off" /></Field>
         <Field id="sp" label="Password * (8+ chars)"><input id="sp" type="password" minLength={8} className="inp" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required autoComplete="new-password" /></Field>
+        <Field id="se" label="Email (for password reset)"><input id="se" type="email" className="inp" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></Field>
+        <Field id="sph" label="Mobile (for OTP login)"><input id="sph" type="tel" className="inp" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></Field>
         <div className="sm:col-span-2"><button className="btn btn-saf" disabled={!picked.length}>Create student login</button></div>
       </form>
 
@@ -82,6 +83,7 @@ function StudentLogins() {
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-semibold text-ink">{s.student_name}</span>
             <span className="text-sm text-muted">({s.admission_no}) @{s.username}</span>
+            {s.phone && <span className="text-xs text-muted">· {s.phone}</span>}
             {!s.active && <Badge tone="danger">Disabled</Badge>}
           </div>
           <div className="flex gap-3 text-sm">
@@ -113,7 +115,7 @@ function StudentLogins() {
 export default function Parents() {
   const [parents, setParents] = useState([])
   const [msg, setMsg] = useState(null)
-  const [form, setForm] = useState({ name: '', username: '', password: '' })
+  const [form, setForm] = useState({ name: '', username: '', password: '', email: '', phone: '' })
   const [picked, setPicked] = useState([])
   const [relink, setRelink] = useState(null)
   const [pwUser, setPwUser] = useState(null)
@@ -125,8 +127,8 @@ export default function Parents() {
     e.preventDefault()
     try {
       await api('/parents', { method: 'POST', body: { ...form, studentIds: picked.map((s) => s.id) } })
-      setForm({ name: '', username: '', password: '' }); setPicked([])
-      setMsg({ text: 'Parent login created. Share the school code, username, and password.' }); load()
+      setForm({ name: '', username: '', password: '', email: '', phone: '' }); setPicked([])
+      setMsg({ text: 'Parent login created.' }); load()
     } catch (x) { setMsg({ err: true, text: x.message }) }
   }
   async function saveRelink() {
@@ -141,7 +143,7 @@ export default function Parents() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Parent & student logins" subtitle="Create parent portal logins, link children, and manage student chat logins." />
+      <PageHeader title="Parent & student logins" subtitle="Create parent portal logins (with optional email/mobile for OTP & password reset) and link children." />
       <Alert msg={msg} />
 
       <form onSubmit={create} className="card grid gap-4 sm:grid-cols-2" aria-label="Create parent login">
@@ -149,6 +151,8 @@ export default function Parents() {
         <Field id="pn" label="Parent name *"><input id="pn" className="inp" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required /></Field>
         <Field id="pu" label="Username *"><input id="pu" className="inp" value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} required autoComplete="off" /></Field>
         <Field id="pp" label="Password * (8+ chars)"><input id="pp" type="password" minLength={8} className="inp" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required autoComplete="new-password" /></Field>
+        <Field id="pe" label="Email (for self-service password reset)"><input id="pe" type="email" className="inp" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></Field>
+        <Field id="pph" label="Mobile (for OTP login)"><input id="pph" type="tel" className="inp" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="10-digit mobile" /></Field>
         <Picker id="ps" list={picked} set={setPicked} />
         <div className="sm:col-span-2"><button className="btn btn-saf" disabled={!picked.length}>Create parent login</button></div>
       </form>
@@ -160,6 +164,7 @@ export default function Parents() {
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-semibold text-ink">{p.name}</span>
                 <span className="text-sm text-muted">@{p.username}</span>
+                <span className="text-xs text-muted">{p.email || 'no email'} · {p.phone || 'no mobile'}</span>
                 {!p.active && <Badge tone="danger">Disabled</Badge>}
               </div>
               <div className="flex flex-wrap gap-3 text-sm">

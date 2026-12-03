@@ -6,6 +6,7 @@ import Shell from './components/Shell'
 import { Skeleton } from './components/ui'
 import Login from './pages/Login'
 import Signup from './pages/Signup'
+import { Privacy, Terms } from './pages/Legal'
 import Platform from './pages/Platform'
 import Mark from './pages/Mark'
 import Students from './pages/Students'
@@ -24,6 +25,11 @@ import Progress, { StudentProgress, ProgressPrint } from './pages/Progress'
 import Settings from './pages/Settings'
 import Billing, { BillingReceipt } from './pages/Billing'
 import { Forgot, Reset } from './pages/Recover'
+import Admissions from './pages/Admissions'
+import Timetable from './pages/Timetable'
+import Library from './pages/Library'
+import Transport from './pages/Transport'
+import Payroll from './pages/Payroll'
 
 const AuthCtx = createContext(null)
 export const useAuth = () => useContext(AuthCtx)
@@ -64,6 +70,8 @@ export default function App() {
         <Route path="/signup" element={<Signup />} />
         <Route path="/forgot" element={<Forgot />} />
         <Route path="/reset" element={<Reset />} />
+        <Route path="/privacy" element={<Privacy />} />
+        <Route path="/terms" element={<Terms />} />
         <Route path="*" element={<Navigate to="/login" replace />} />
       </Routes>
     )
@@ -111,8 +119,15 @@ export default function App() {
           <Route path="/students" element={adminOnly(<Students />)} />
           <Route path="/staff" element={adminOnly(<Staff />)} />
           <Route path="/users" element={adminOnly(<Users />)} />
+          <Route path="/admissions" element={adminOnly(<Admissions />)} />
+          <Route path="/timetable" element={accountant || user.role === 'parent' ? <Navigate to="/" replace /> : <Timetable />} />
+          <Route path="/library" element={admin || user.role === 'teacher' ? <Library /> : <Navigate to="/" replace />} />
+          <Route path="/transport" element={adminOnly(<Transport />)} />
+          <Route path="/payroll" element={adminOnly(<Payroll />)} />
           <Route path="/settings" element={adminOnly(<Settings />)} />
           <Route path="/billing" element={adminOnly(<Billing />)} />
+          <Route path="/privacy" element={<Privacy />} />
+          <Route path="/terms" element={<Terms />} />
           <Route path="/login" element={<Navigate to="/" replace />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
