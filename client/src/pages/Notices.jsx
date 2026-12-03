@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
+import { useAuth } from '../App'
 
 export function NoticeList({ notices, onDelete }) {
   if (!notices.length) return <p className="card text-sm text-navy/70">No notices.</p>
@@ -21,7 +22,8 @@ export default function Notices() {
   const [classes, setClasses] = useState([])
   const [msg, setMsg] = useState(null)
   const [f, setF] = useState({ title: '', body: '', classId: '' })
-  const load = useCallback(() => { api('/notices').then(setList); api('/classes').then(setClasses) }, [])
+  const isAdmin = useAuth().user.role === 'admin'
+  const load = useCallback(() => { api('/notices').then(setList); if (isAdmin) api('/classes').then(setClasses) }, [isAdmin])
   useEffect(() => { load() }, [load])
 
   async function post(e) {
@@ -37,7 +39,7 @@ export default function Notices() {
   return (
     <div className="space-y-5">
       {msg && <p role={msg.err ? 'alert' : 'status'} className={`card text-sm ${msg.err ? 'text-red-700' : 'text-forest'}`}>{msg.text}</p>}
-      <form onSubmit={post} className="card grid gap-3" aria-label="Post notice">
+      {isAdmin && <form onSubmit={post} className="card grid gap-3" aria-label="Post notice">
         <h2 className="font-serif text-lg text-navy">Post a notice</h2>
         <div><label htmlFor="nt" className="text-sm font-semibold">Title *</label><input id="nt" className="inp mt-1" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} required /></div>
         <div><label htmlFor="nb" className="text-sm font-semibold">Message *</label><textarea id="nb" rows={4} className="inp mt-1" value={f.body} onChange={(e) => setF({ ...f, body: e.target.value })} required /></div>
@@ -46,8 +48,8 @@ export default function Notices() {
             <option value="">Whole school</option>{classes.map((c) => <option key={c.id} value={c.id}>{c.name} {c.section}</option>)}
           </select></div>
         <button className="btn btn-saf w-fit">Post notice</button>
-      </form>
-      <NoticeList notices={list} onDelete={del} />
+      </form>}
+      <NoticeList notices={list} onDelete={isAdmin ? del : undefined} />
     </div>
   )
 }

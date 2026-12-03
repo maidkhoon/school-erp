@@ -157,6 +157,8 @@ notices.get('/', async (req, res) => {
     ? await q(`${base} AND (n.class_id IS NULL OR n.class_id = (SELECT s.class_id FROM users u JOIN students s ON s.id=u.student_id WHERE u.id=$2)) ORDER BY n.created_at DESC LIMIT 50`, [req.user.school_id, req.user.id])
     : req.user.role === 'parent'
     ? await q(`${base} AND (n.class_id IS NULL OR n.class_id IN (SELECT s.class_id FROM parent_students ps JOIN students s ON s.id=ps.student_id WHERE ps.user_id=$2 AND s.class_id IS NOT NULL)) ORDER BY n.created_at DESC LIMIT 50`, [req.user.school_id, req.user.id])
+    : req.user.role === 'teacher'
+    ? await q(`${base} AND (n.class_id IS NULL OR n.class_id IN (SELECT tc.class_id FROM teacher_classes tc WHERE tc.user_id=$2)) ORDER BY n.created_at DESC LIMIT 50`, [req.user.school_id, req.user.id])
     : await q(`${base} ORDER BY n.created_at DESC LIMIT 50`, [req.user.school_id])
   res.json(rows)
 })

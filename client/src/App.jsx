@@ -53,7 +53,7 @@ function Shell({ children }) {
         {admin && <NavLink to="/students" className={link}>Students</NavLink>}
         {admin && <NavLink to="/staff" className={link}>Staff</NavLink>}
         {admin && <NavLink to="/parents" className={link}>Parents</NavLink>}
-        {admin && <NavLink to="/notices" className={link}>Notices</NavLink>}
+        {(admin || user.role === 'teacher') && <NavLink to="/notices" className={link}>Notices</NavLink>}
         {admin && <NavLink to="/users" className={link}>Teachers &amp; logins</NavLink>}
         {admin && <NavLink to="/settings" className={link}>School profile</NavLink>}
         {admin && <NavLink to="/billing" className={link}>Subscription</NavLink>}
@@ -128,7 +128,7 @@ export default function App() {
           <Route path="/chat" element={['teacher', 'parent', 'student'].includes(user.role) ? <Chat /> : <Navigate to="/" replace />} />
           <Route path="/progress" element={admin || user.role === 'teacher' ? <Progress /> : user.role === 'student' ? <StudentProgress /> : <Navigate to="/" replace />} />
           <Route path="/parents" element={adminOnly(<Parents />)} />
-          <Route path="/notices" element={adminOnly(<Notices />)} />
+          <Route path="/notices" element={admin || user.role === 'teacher' ? <Notices /> : <Navigate to="/" replace />} />
           <Route path="/exams" element={admin || user.role === 'teacher' ? <Exams /> : <Navigate to="/" replace />} />
           <Route path="/fees" element={admin || accountant ? <Fees /> : <Navigate to="/" replace />} />
           <Route path="/reports" element={adminOnly(<Reports />)} />
