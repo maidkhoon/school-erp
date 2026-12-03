@@ -1,0 +1,52 @@
+name: CI
+on: [push, pull_request]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env: { POSTGRES_PASSWORD: ci-password }
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:ci-password@localhost:5432/svm_attendance
+      APP_DATABASE_URL: postgresql://erp_app:ci-app-password@localhost:5432/svm_attendance
+      JWT_SECRET: ci-only-secret-at-least-32-characters-long
+      ADMIN_USERNAME: admin
+      ADMIN_PASSWORD: ci-admin-password-123
+      SUPER_ADMIN_USERNAME: platform.owner
+      SUPER_ADMIN_PASSWORD: ci-owner-password-123
+      SCHOOL_SLUG: ci-school
+      SCHOOL_NAME: CI School
+      RAZORPAY_KEY_ID: rzp_test_ci
+      RAZORPAY_KEY_SECRET: ci-razorpay-secret-123
+      RAZORPAY_WEBHOOK_SECRET: ci-webhook-secret-123
+      RAZORPAY_API_URL: http://localhost:4010
+      PORT: '4000'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Client builds
+        working-directory: client
+        run: npm ci && npm run build
+      - name: Server tests
+        working-directory: server
+        run: |
+          npm ci
+          npm run migrate
+          node src/index.js &
+          for i in $(seq 1 20); do curl -sf localhost:4000/api/health && break; sleep 1; done
+          npm run test:tenancy
+          npm run test:fees
+          npm run test:exams
+          npm run test:portal
+          npm run test:platform
+          npm run test:rls
+          npm run test:branding
+          npm run test:billing
+          npm run test:reset
+          npm run test:errors

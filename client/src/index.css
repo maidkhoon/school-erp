@@ -1,0 +1,20 @@
+@import "tailwindcss";
+
+@theme {
+  --color-navy: #0f2742;
+  --color-forest: #2f5d3a;
+  --color-cream: #faf4e6;
+  --color-saffron: #d98a2b;
+  --color-gold: #b8923f;
+}
+body { background: var(--color-cream); color: #1b2430; font-family: Inter, system-ui, sans-serif; }
+:focus-visible { outline: 3px solid var(--color-saffron); outline-offset: 2px; }
+.inp { width: 100%; border: 1px solid rgba(15,39,66,.25); border-radius: .75rem; background: #fff; padding: .6rem .8rem; }
+.btn { border-radius: .75rem; padding: .6rem 1rem; font-weight: 600; background: var(--color-navy); color: #fff; }
+.btn:hover { opacity: .9 }
+.btn:disabled { opacity: .5; cursor: not-allowed }
+.btn-alt { background: transparent; color: var(--color-navy); border: 1px solid var(--color-navy); }
+.btn-saf { background: var(--color-saffron); color: #1b1305; }
+.card { background: #fff; border: 1px solid rgba(15,39,66,.12); border-radius: 1rem; padding: 1rem; }
+th { text-align: left; font-size: .75rem; text-transform: uppercase; letter-spacing: .06em; color: rgba(15,39,66,.65); }
+td, th { padding: .5rem .6rem; border-bottom: 1px solid rgba(15,39,66,.08); }

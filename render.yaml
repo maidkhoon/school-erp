@@ -1,0 +1,26 @@
+# Render Blueprint: Docker web service (free). Database = Neon (free), set the URLs in the Render dashboard.
+# The Dockerfile already runs `node scripts/migrate.js` (creates erp_app role + schema) before starting.
+services:
+  - type: web
+    name: school-erp
+    runtime: docker
+    plan: free
+    region: singapore
+    healthCheckPath: /api/health
+    envVars:
+      - key: TRUST_PROXY
+        value: "1"
+      - key: ALLOW_SIGNUP
+        value: "false"
+      - key: JWT_SECRET
+        generateValue: true
+      - key: DATABASE_URL        # Neon owner connection string (sslmode=require)
+        sync: false
+      - key: APP_DATABASE_URL    # same host/db, user erp_app, NEW strong password
+        sync: false
+      - key: SUPER_ADMIN_USERNAME
+        sync: false
+      - key: SUPER_ADMIN_PASSWORD
+        sync: false
+      - key: APP_URL             # https://school-erp.onrender.com (after first deploy)
+        sync: false
