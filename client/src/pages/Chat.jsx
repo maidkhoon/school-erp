@@ -383,10 +383,10 @@ function Thread({ id, me, onBack }) {
         </p>
       )}
 
-      <form onSubmit={send} className="flex flex-wrap gap-2 sm:flex-nowrap">
+      <form onSubmit={send} className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
         <label htmlFor="msg" className="sr-only">Message</label>
         <label
-          className={`btn btn-alt cursor-pointer !px-3 ${key.current ? '' : 'pointer-events-none opacity-50'}`}
+          className={`btn btn-alt shrink-0 cursor-pointer !px-3 ${key.current ? '' : 'pointer-events-none opacity-50'}`}
           title="Attach a photo or document (max 5 MB)"
           aria-label="Attach file"
         >
@@ -394,7 +394,7 @@ function Thread({ id, me, onBack }) {
           <input type="file" className="sr-only" onChange={pick} accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv" disabled={!key.current} />
         </label>
         {me.role !== 'student' && (
-          <select aria-label="Message type" title="Message type (Auto guesses from the words)" className="inp w-auto px-2" value={tag} onChange={(e) => setTag(e.target.value)} disabled={!key.current}>
+          <select aria-label="Message type" title="Message type (Auto guesses from the words)" className="inp w-auto shrink-0 px-2.5" value={tag} onChange={(e) => setTag(e.target.value)} disabled={!key.current}>
             <option value="auto">Auto</option>
             <option value="hw">Homework</option>
             <option value="result">Test/exam</option>
@@ -402,8 +402,8 @@ function Thread({ id, me, onBack }) {
             <option value="none">General</option>
           </select>
         )}
-        <input id="msg" className="inp min-w-0 flex-1" value={text} maxLength={4000} onChange={(e) => setText(e.target.value)} placeholder="Write a message…" disabled={!key.current} autoComplete="off" />
-        <button className="btn btn-saf" disabled={!key.current || busy || (!text.trim() && !file)}>{busy ? '…' : 'Send'}</button>
+        <input id="msg" className="inp min-w-36 flex-1" value={text} maxLength={4000} onChange={(e) => setText(e.target.value)} placeholder="Write a message…" disabled={!key.current} autoComplete="off" />
+        <button className="btn btn-saf shrink-0" disabled={!key.current || busy || (!text.trim() && !file)}>{busy ? '…' : 'Send'}</button>
       </form>
 
       <ConfirmModal

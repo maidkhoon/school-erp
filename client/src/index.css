@@ -66,6 +66,7 @@ body {
   outline-offset: 2px;
 }
 
+@layer components {
 .inp {
   width: 100%;
   min-height: 2.75rem;
@@ -158,6 +159,7 @@ body {
   border-radius: 1rem;
   padding: 1.125rem;
   box-shadow: var(--shadow-card);
+}
 }
 
 th {
