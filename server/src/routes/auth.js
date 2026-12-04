@@ -125,6 +125,25 @@ r.post('/otp/verify', async (req, res) => {
 
 r.get('/me', requireAuth, (req, res) => res.json({ user: publicUser(req.user) }))
 
+r.post('/push-token', requireAuth, requireSchool, async (req, res) => {
+  const token = String(req.body?.token || '').trim()
+  const platform = req.body?.platform ? String(req.body.platform).trim().slice(0, 20) : null
+  if (!token || token.length > 255) return res.status(400).json({ error: 'Valid push token required' })
+  await q(
+    `INSERT INTO user_push_tokens (school_id, user_id, expo_token, platform, updated_at)
+     VALUES ($1,$2,$3,$4,now())
+     ON CONFLICT (user_id, expo_token) DO UPDATE SET platform=EXCLUDED.platform, updated_at=now()`,
+    [req.user.school_id, req.user.id, token, platform],
+  )
+  res.json({ ok: true })
+})
+
+r.delete('/push-token', requireAuth, requireSchool, async (req, res) => {
+  const token = String(req.body?.token || '').trim()
+  if (token) await q('DELETE FROM user_push_tokens WHERE user_id=$1 AND school_id=$2 AND expo_token=$3', [req.user.id, req.user.school_id, token])
+  res.json({ ok: true })
+})
+
 // ---- user management (school admin; only users of the same school) ----
 r.get('/users', requireAuth, requireSchool, requireAdmin, async (req, res) => {
   const { rows } = await q(`

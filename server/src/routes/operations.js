@@ -1,6 +1,10 @@
 import { Router } from 'express'
+import { EventEmitter } from 'node:events'
 import { q, tx, audit, todayIST } from '../db.js'
 import { requireAuth, requireSchool, requireRole, canAccessClass } from '../auth.js'
+
+const gpsBus = new EventEmitter()
+gpsBus.setMaxListeners(200)
 
 const admin = requireRole('admin')
 const staffOnly = requireRole('admin', 'teacher')
@@ -181,14 +185,40 @@ library.get('/books', async (req, res) => {
 })
 
 library.post('/books', admin, async (req, res) => {
-  const { title, author, isbn, copies = 1 } = req.body || {}
+  const { title, author, isbn, barcode, copies = 1 } = req.body || {}
   const n = Number(copies)
   if (!String(title || '').trim() || !Number.isInteger(n) || n < 1) return res.status(400).json({ error: 'Book title and 1+ copies required' })
-  const { rows } = await q(
-    'INSERT INTO library_books (school_id, title, author, isbn, copies) VALUES ($1,$2,$3,$4,$5) RETURNING *',
-    [req.user.school_id, String(title).trim(), author?.trim() || null, isbn?.trim() || null, n],
-  )
-  res.status(201).json(rows[0])
+  try {
+    const { rows } = await q(
+      'INSERT INTO library_books (school_id, title, author, isbn, barcode, copies) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *',
+      [req.user.school_id, String(title).trim(), author?.trim() || null, isbn?.trim() || null, barcode?.trim() || null, n],
+    )
+    res.status(201).json(rows[0])
+  } catch (e) {
+    if (e.code === '23505') return res.status(409).json({ error: 'Barcode already exists on another book' })
+    throw e
+  }
+})
+
+library.get('/lookup', async (req, res) => {
+  const code = String(req.query.code || '').trim()
+  if (!code) return res.status(400).json({ error: 'code required' })
+  const book = (await q(
+    `SELECT b.*, (b.copies - COALESCE((SELECT count(*)::int FROM library_issues li WHERE li.book_id=b.id AND li.returned_on IS NULL), 0))::int AS available
+     FROM library_books b WHERE b.school_id=$1 AND (b.barcode=$2 OR b.isbn=$2) LIMIT 1`,
+    [req.user.school_id, code],
+  )).rows[0] || null
+  const openIssue = book ? (await q(
+    `SELECT li.*, s.name AS student_name, s.admission_no
+     FROM library_issues li JOIN students s ON s.id=li.student_id
+     WHERE li.book_id=$1 AND li.school_id=$2 AND li.returned_on IS NULL ORDER BY li.id DESC LIMIT 1`,
+    [book.id, req.user.school_id],
+  )).rows[0] || null : null
+  const student = !book ? (await q(
+    `SELECT id, name, admission_no FROM students WHERE school_id=$1 AND active AND (admission_no=$2 OR rfid_tag=$2) LIMIT 1`,
+    [req.user.school_id, code],
+  )).rows[0] || null : null
+  res.json({ book, openIssue, student })
 })
 
 library.delete('/books/:id', admin, async (req, res) => {
@@ -201,7 +231,7 @@ library.delete('/books/:id', admin, async (req, res) => {
 
 library.get('/issues', async (req, res) => {
   const { rows } = await q(
-    `SELECT li.*, b.title AS book_title, s.name AS student_name, s.admission_no, c.name AS class_name, c.section
+    `SELECT li.*, li.fine_amount::float8 AS fine_amount, b.title AS book_title, b.barcode, s.name AS student_name, s.admission_no, c.name AS class_name, c.section
      FROM library_issues li JOIN library_books b ON b.id=li.book_id JOIN students s ON s.id=li.student_id LEFT JOIN classes c ON c.id=s.class_id
      WHERE li.school_id=$1 ORDER BY (li.returned_on IS NULL) DESC, li.id DESC LIMIT 200`,
     [req.user.school_id],
@@ -230,14 +260,76 @@ library.post('/issues', async (req, res) => {
 })
 
 library.put('/issues/:id/return', async (req, res) => {
-  const out = await q('UPDATE library_issues SET returned_on=$3 WHERE id=$1 AND school_id=$2 AND returned_on IS NULL RETURNING *', [Number(req.params.id), req.user.school_id, todayIST()])
-  if (!out.rows[0]) return res.status(404).json({ error: 'Open issue not found' })
+  const today = todayIST()
+  const finePerDay = Math.max(0, Number(req.body?.finePerDay ?? 5))
+  const cur = (await q('SELECT id, due_on FROM library_issues WHERE id=$1 AND school_id=$2 AND returned_on IS NULL', [Number(req.params.id), req.user.school_id])).rows[0]
+  if (!cur) return res.status(404).json({ error: 'Open issue not found' })
+  const overdueDays = Math.max(0, Math.floor((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${cur.due_on}T00:00:00Z`)) / 86400000))
+  const fine = Math.round(overdueDays * finePerDay * 100) / 100
+  const out = await q(
+    'UPDATE library_issues SET returned_on=$3, fine_amount=$4, fine_paid=$5 WHERE id=$1 AND school_id=$2 RETURNING *, fine_amount::float8 AS fine_amount',
+    [cur.id, req.user.school_id, today, fine, fine === 0],
+  )
+  res.json(out.rows[0])
+})
+
+library.put('/issues/:id/pay-fine', async (req, res) => {
+  const out = await q('UPDATE library_issues SET fine_paid=TRUE WHERE id=$1 AND school_id=$2 RETURNING *, fine_amount::float8 AS fine_amount', [Number(req.params.id), req.user.school_id])
+  if (!out.rows[0]) return res.status(404).json({ error: 'Issue record not found' })
   res.json(out.rows[0])
 })
 
 // ---- 4. Transport (/api/transport) ----
 export const transport = Router()
-transport.use(requireAuth, requireSchool, staffOnly)
+transport.use(requireAuth, requireSchool)
+
+// Live GPS snapshot or SSE stream (accessible to admin, teacher, and parents whose child is on that route)
+transport.get('/routes/:routeId/live', async (req, res) => {
+  const routeId = Number(req.params.routeId)
+  if (!['admin', 'teacher', 'parent'].includes(req.user.role)) return res.status(403).json({ error: 'Not allowed' })
+  if (req.user.role === 'parent') {
+    const ok = await q(
+      `SELECT 1 FROM student_transport st JOIN parent_students ps ON ps.student_id=st.student_id
+       WHERE ps.user_id=$1 AND st.route_id=$2 AND st.school_id=$3`,
+      [req.user.id, routeId, req.user.school_id],
+    )
+    if (!ok.rows.length) return res.status(403).json({ error: 'Not your route' })
+  }
+  const latest = (await q(
+    'SELECT route_id, lat, lng, speed, heading, recorded_at FROM gps_pings WHERE school_id=$1 AND route_id=$2 ORDER BY id DESC LIMIT 1',
+    [req.user.school_id, routeId],
+  )).rows[0] || null
+
+  const wantsStream = req.query.stream === '1' || (req.get('accept') || '').includes('text/event-stream')
+  if (!wantsStream) return res.json({ latest })
+
+  res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' })
+  res.flushHeaders?.()
+  res.write(`data: ${JSON.stringify(latest)}\n\n`)
+  const key = `ping:${req.user.school_id}:${routeId}`
+  const onPing = (p) => res.write(`data: ${JSON.stringify(p)}\n\n`)
+  gpsBus.on(key, onPing)
+  const hb = setInterval(() => res.write(': ping\n\n'), 20000)
+  req.on('close', () => { clearInterval(hb); gpsBus.off(key, onPing) })
+})
+
+transport.use(staffOnly)
+
+transport.post('/ping', async (req, res) => {
+  const { routeId, lat, lng, speed = null, heading = null } = req.body || {}
+  const rid = Number(routeId), lt = Number(lat), ln = Number(lng)
+  if (!rid || !Number.isFinite(lt) || !Number.isFinite(ln) || lt < -90 || lt > 90 || ln < -180 || ln > 180) {
+    return res.status(400).json({ error: 'Valid routeId, lat, and lng required' })
+  }
+  const own = await q('SELECT 1 FROM transport_routes WHERE id=$1 AND school_id=$2', [rid, req.user.school_id])
+  if (!own.rows.length) return res.status(404).json({ error: 'Route not found' })
+  const { rows } = await q(
+    'INSERT INTO gps_pings (school_id, route_id, lat, lng, speed, heading) VALUES ($1,$2,$3,$4,$5,$6) RETURNING route_id, lat, lng, speed, heading, recorded_at',
+    [req.user.school_id, rid, lt, ln, speed != null ? Number(speed) : null, heading != null ? Number(heading) : null],
+  )
+  gpsBus.emit(`ping:${req.user.school_id}:${rid}`, rows[0])
+  res.status(201).json(rows[0])
+})
 
 transport.get('/routes', async (req, res) => {
   const { rows } = await q(

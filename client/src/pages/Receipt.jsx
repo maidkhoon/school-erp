@@ -19,14 +19,14 @@ export default function Receipt() {
   const b = getBranding()
   const row = (k, v) => (
     <tr>
-      <th scope="row" className="w-40 py-2 text-left font-medium text-muted">{k}</th>
+      <th scope="row" className="w-28 py-2 text-left font-medium text-muted sm:w-40">{k}</th>
       <td className="py-2 text-ink">{v}</td>
     </tr>
   )
 
   return (
-    <main className="mx-auto my-6 max-w-lg px-4 print:my-0 print:px-0">
-      <div className="card space-y-5 !border-2 p-6">
+    <main className="mx-auto my-4 max-w-lg px-3.5 sm:my-6 sm:px-4 print:my-0 print:px-0">
+      <div className="card space-y-5 !border-2 p-4 sm:p-6">
         <header className="border-b border-[var(--navy-border)] pb-4 text-center">
           {b.logo && <img src={b.logo} alt="" className="mx-auto mb-2 h-16 object-contain" />}
           <h1 className="text-xl font-bold text-navy">{r.school_name}</h1>

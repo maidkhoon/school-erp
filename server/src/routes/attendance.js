@@ -161,10 +161,38 @@ r.get('/staff', requireAdmin, async (req, res) => {
   res.json(rows)
 })
 r.post('/staff', requireAdmin, async (req, res) => {
-  const { name, designation, phone } = req.body || {}
+  const { name, designation, phone, blood_group, rfid_tag, photo } = req.body || {}
   if (!name?.trim()) return res.status(400).json({ error: 'Name required' })
-  const { rows } = await q('INSERT INTO staff (school_id,name,designation,phone) VALUES ($1,$2,$3,$4) RETURNING *', [req.user.school_id, name.trim(), designation || null, phone || null])
-  res.status(201).json(rows[0])
+  if (photo && (typeof photo !== 'string' || photo.length > 150000 || !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(photo))) {
+    return res.status(400).json({ error: 'Photo must be a PNG, JPEG or WebP image under 100 KB' })
+  }
+  try {
+    const { rows } = await q('INSERT INTO staff (school_id,name,designation,phone,blood_group,rfid_tag,photo) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *',
+      [req.user.school_id, name.trim(), designation || null, phone || null, blood_group?.trim().slice(0, 10) || null, rfid_tag?.trim().slice(0, 64) || null, photo || null])
+    res.status(201).json(rows[0])
+  } catch (e) {
+    if (e.code === '23505') return res.status(409).json({ error: 'RFID tag already assigned' })
+    throw e
+  }
+})
+r.put('/staff/:id', requireAdmin, async (req, res) => {
+  const { name, designation, phone, blood_group, rfid_tag, photo } = req.body || {}
+  if (!name?.trim()) return res.status(400).json({ error: 'Name required' })
+  if (photo && (typeof photo !== 'string' || photo.length > 150000 || !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(photo))) {
+    return res.status(400).json({ error: 'Photo must be a PNG, JPEG or WebP image under 100 KB' })
+  }
+  try {
+    const out = await q(
+      'UPDATE staff SET name=$1, designation=$2, phone=$3, blood_group=$4, rfid_tag=$5, photo=COALESCE($6, photo) WHERE id=$7 AND school_id=$8',
+      [name.trim(), designation || null, phone || null, blood_group?.trim().slice(0, 10) || null, rfid_tag?.trim().slice(0, 64) || null, photo || null, Number(req.params.id), req.user.school_id],
+    )
+    if (photo === null) await q('UPDATE staff SET photo=NULL WHERE id=$1 AND school_id=$2', [Number(req.params.id), req.user.school_id])
+    if (!out.rowCount) return res.status(404).json({ error: 'Staff member not found' })
+    res.json({ ok: true })
+  } catch (e) {
+    if (e.code === '23505') return res.status(409).json({ error: 'RFID tag already assigned' })
+    throw e
+  }
 })
 r.delete('/staff/:id', requireAdmin, async (req, res) => {
   const out = await q('UPDATE staff SET active=FALSE WHERE id=$1 AND school_id=$2', [Number(req.params.id), req.user.school_id])

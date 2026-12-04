@@ -97,7 +97,7 @@ function Collect() {
             </div>
           )}
 
-          <form onSubmit={takePayment} className="card grid gap-3 sm:grid-cols-2 lg:grid-cols-5 lg:items-end" aria-label="Take payment">
+          <form onSubmit={takePayment} className="card grid grid-cols-2 gap-3 lg:grid-cols-5 lg:items-end" aria-label="Take payment">
             <Field id="pa" label="Amount (₹)"><input id="pa" type="number" min="0.01" step="0.01" className="inp" value={pay.amount} onChange={(e) => setPay({ ...pay, amount: e.target.value })} required /></Field>
             <Field id="pm" label="Mode">
               <select id="pm" className="inp" value={pay.mode} onChange={(e) => setPay({ ...pay, mode: e.target.value })}>
@@ -106,10 +106,34 @@ function Collect() {
             </Field>
             <Field id="pd" label="Date"><input id="pd" type="date" className="inp" max={todayIST()} value={pay.paidOn} onChange={(e) => setPay({ ...pay, paidOn: e.target.value })} required /></Field>
             <Field id="pn" label="Note"><input id="pn" className="inp" value={pay.note} onChange={(e) => setPay({ ...pay, note: e.target.value })} placeholder="cheque no., UPI ref…" /></Field>
-            <button className="btn btn-saf w-full">Save receipt</button>
+            <button className="btn btn-saf col-span-2 w-full lg:col-span-1">Save receipt</button>
           </form>
 
-          <div className="card overflow-x-auto p-0">
+          <div className="card space-y-3 md:hidden">
+            <h3 className="text-base font-bold text-navy">Receipts</h3>
+            {!led.payments.length ? (
+              <p className="py-2 text-sm text-muted">No payments yet.</p>
+            ) : (
+              <ul className="divide-y divide-[var(--navy-border)]">
+                {led.payments.map((p) => (
+                  <li key={p.id} className={`flex flex-wrap items-center justify-between gap-2 py-2.5 first:pt-0 last:pb-0 ${p.voided_at ? 'text-muted line-through' : ''}`}>
+                    <div className="min-w-0">
+                      <p className="font-semibold text-ink">#{p.receipt_no} · {inr(p.amount)}</p>
+                      <p className="text-xs text-muted">{p.paid_on} · <span className="uppercase">{p.mode}</span>{p.voided_at ? ` · VOID: ${p.void_reason}` : p.note ? ` · ${p.note}` : ''}</p>
+                    </div>
+                    {!p.voided_at && (
+                      <div className="flex items-center gap-2 text-xs">
+                        <Link to={`/receipt/${p.id}`} className="btn btn-alt !min-h-9 !px-3 !text-xs" target="_blank">Print</Link>
+                        <button type="button" className="btn btn-danger !min-h-9 !px-3 !text-xs" onClick={() => setVoidTarget(p)}>Void</button>
+                      </div>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          <div className="card hidden overflow-x-auto p-0 md:block">
             <h3 className="px-4 pt-4 text-base font-bold text-navy">Receipts</h3>
             <table className="mt-2 w-full text-sm">
               <thead><tr><th>No.</th><th>Date</th><th>Amount</th><th>Mode</th><th>Note</th><th><span className="sr-only">Actions</span></th></tr></thead>
@@ -146,21 +170,21 @@ function Collect() {
                     <tr key={c.id}>
                       <td>{c.label}</td>
                       <td className="text-muted">{c.due_date || ''}</td>
-                      <td className={`text-right font-medium ${c.amount < 0 ? 'text-forest' : ''}`}>{inr(c.amount)}</td>
+                      <td className={`whitespace-nowrap text-right font-medium ${c.amount < 0 ? 'text-forest' : ''}`}>{inr(c.amount)}</td>
                     </tr>
                   ))}
                   {!led.charges.length && <tr><td colSpan="3" className="py-5 text-center text-muted">No charges yet. Set up fees and generate charges first.</td></tr>}
                 </tbody>
               </table>
             </div>
-            <form onSubmit={addCharge} className="flex flex-wrap items-end gap-3 border-t border-[var(--navy-border)] pt-3" aria-label="Add one-off charge">
-              <Field id="cl" label="One-off charge or concession" className="min-w-48 flex-1">
+            <form onSubmit={addCharge} className="grid gap-3 border-t border-[var(--navy-border)] pt-3 sm:flex sm:flex-wrap sm:items-end" aria-label="Add one-off charge">
+              <Field id="cl" label="One-off charge or concession" className="w-full sm:min-w-48 sm:flex-1">
                 <input id="cl" className="inp" value={chg.label} onChange={(e) => setChg({ ...chg, label: e.target.value })} placeholder="e.g. Exam fee / Sibling concession" required />
               </Field>
-              <Field id="ca" label="Amount (− for concession)" className="w-40">
+              <Field id="ca" label="Amount (− for concession)" className="w-full sm:w-40">
                 <input id="ca" type="number" step="0.01" className="inp" value={chg.amount} onChange={(e) => setChg({ ...chg, amount: e.target.value })} required />
               </Field>
-              <button className="btn btn-alt">Add</button>
+              <button className="btn btn-alt w-full sm:w-auto">Add</button>
             </form>
           </div>
         </>
@@ -189,18 +213,18 @@ function Dues() {
 
   return (
     <div className="space-y-4">
-      <div className="card flex flex-wrap items-end justify-between gap-3">
-        <Field id="dc" label="Class" className="min-w-44">
+      <div className="card flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
+        <Field id="dc" label="Class" className="w-full sm:w-auto sm:min-w-44">
           <select id="dc" className="inp" value={classId} onChange={(e) => setClassId(e.target.value)}>
             <option value="">All classes</option>
             {classes.map((c) => <option key={c.id} value={c.id}>{c.name} {c.section}</option>)}
           </select>
         </Field>
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
           <Badge tone="danger">Total due: {inr(data.total)} · {data.students.length} students</Badge>
           <button
             type="button"
-            className="btn btn-alt"
+            className="btn btn-alt w-full sm:w-auto"
             disabled={!data.students.length}
             onClick={() => downloadCsv(
               'fee-dues.csv',
@@ -215,27 +239,54 @@ function Dues() {
       {!data.students.length ? (
         <EmptyState title="No pending dues" body="All students in this selection are up to date." />
       ) : (
-        <div className="card overflow-x-auto p-0">
-          <table className="w-full text-sm">
-            <thead><tr><th>Student</th><th>Class</th><th>Guardian</th><th>Due</th><th><span className="sr-only">Remind</span></th></tr></thead>
-            <tbody>
-              {data.students.map((s) => {
-                const href = waLink(s.guardian_phone, note(s))
-                return (
-                  <tr key={s.id}>
-                    <td className="font-semibold text-ink">{s.name} <span className="font-normal text-muted">· {s.admission_no}</span></td>
-                    <td>{s.class_name} {s.section}</td>
-                    <td className="text-muted">{s.guardian_name} {s.guardian_phone}</td>
-                    <td className="font-bold text-danger">{inr(s.balance)}</td>
-                    <td className="text-right">
-                      {href ? <a className="font-medium text-navy underline" href={href} target="_blank" rel="noreferrer">WhatsApp reminder</a> : <span className="text-muted">No phone</span>}
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        </div>
+        <>
+          <ul className="space-y-2.5 md:hidden">
+            {data.students.map((s) => {
+              const href = waLink(s.guardian_phone, note(s))
+              return (
+                <li key={s.id} className="card space-y-2 !p-3.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="font-semibold text-ink">{s.name}</p>
+                      <p className="text-xs text-muted">Adm. {s.admission_no} · {s.class_name} {s.section}</p>
+                    </div>
+                    <span className="shrink-0 text-base font-bold text-danger">{inr(s.balance)}</span>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <span className="text-xs text-muted">{[s.guardian_name, s.guardian_phone].filter(Boolean).join(' · ') || 'No guardian phone'}</span>
+                    {href && (
+                      <a className="btn btn-saf !min-h-9 !px-3 !text-xs" href={href} target="_blank" rel="noreferrer">
+                        WhatsApp reminder
+                      </a>
+                    )}
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
+
+          <div className="card hidden overflow-x-auto p-0 md:block">
+            <table className="w-full text-sm">
+              <thead><tr><th>Student</th><th>Class</th><th>Guardian</th><th>Due</th><th><span className="sr-only">Remind</span></th></tr></thead>
+              <tbody>
+                {data.students.map((s) => {
+                  const href = waLink(s.guardian_phone, note(s))
+                  return (
+                    <tr key={s.id}>
+                      <td className="font-semibold text-ink">{s.name} <span className="font-normal text-muted">· {s.admission_no}</span></td>
+                      <td>{s.class_name} {s.section}</td>
+                      <td className="text-muted">{s.guardian_name} {s.guardian_phone}</td>
+                      <td className="font-bold text-danger">{inr(s.balance)}</td>
+                      <td className="text-right">
+                        {href ? <a className="font-medium text-navy underline" href={href} target="_blank" rel="noreferrer">WhatsApp reminder</a> : <span className="text-muted">No phone</span>}
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
     </div>
   )
@@ -293,14 +344,14 @@ function Setup() {
         </button>
       </div>
 
-      <form className="card flex flex-wrap items-end gap-3" aria-label="Generate charges" onSubmit={(e) => { e.preventDefault(); run(() => api('/fees/charges/generate', { method: 'POST', body: { classId: Number(classId), period: gen.period, dueDate: gen.dueDate || undefined } }), (r) => `${r.created} charges created${r.created ? '' : ' (already generated for this period)'}.`) }}>
-        <div className="w-full">
+      <form className="card grid gap-3 sm:grid-cols-3 sm:items-end" aria-label="Generate charges" onSubmit={(e) => { e.preventDefault(); run(() => api('/fees/charges/generate', { method: 'POST', body: { classId: Number(classId), period: gen.period, dueDate: gen.dueDate || undefined } }), (r) => `${r.created} charges created${r.created ? '' : ' (already generated for this period)'}.`) }}>
+        <div className="sm:col-span-3">
           <h3 className="text-base font-bold text-navy">Generate monthly/periodic charges for selected class</h3>
           <p className="text-xs text-muted">Creates one charge per fee head for every active student. Running it again for the same period never double-charges.</p>
         </div>
-        <Field id="gp" label="Period" className="w-36"><input id="gp" className="inp" value={gen.period} onChange={(e) => setGen({ ...gen, period: e.target.value })} maxLength={20} placeholder="2026-04" required /></Field>
+        <Field id="gp" label="Period"><input id="gp" className="inp" value={gen.period} onChange={(e) => setGen({ ...gen, period: e.target.value })} maxLength={20} placeholder="2026-04" required /></Field>
         <Field id="gd" label="Due date"><input id="gd" type="date" className="inp" value={gen.dueDate} onChange={(e) => setGen({ ...gen, dueDate: e.target.value })} /></Field>
-        <button className="btn" disabled={!classId}>Generate</button>
+        <button className="btn w-full sm:w-auto" disabled={!classId}>Generate</button>
       </form>
 
       <div className="grid gap-4 lg:grid-cols-2">
@@ -351,13 +402,13 @@ function Report() {
   useEffect(() => { setErr(''); api(`/fees/reports/collection?from=${from}&to=${to}`).then(setD).catch((e) => { setD(null); setErr(e.message) }) }, [from, to])
   return (
     <div className="space-y-4">
-      <div className="card flex flex-wrap items-end gap-3">
+      <div className="card grid gap-3 sm:grid-cols-3 sm:items-end">
         <Field id="rf" label="From"><input id="rf" type="date" className="inp" max={todayIST()} value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
         <Field id="rt" label="To"><input id="rt" type="date" className="inp" max={todayIST()} value={to} onChange={(e) => setTo(e.target.value)} /></Field>
         {d && (
           <button
             type="button"
-            className="btn btn-alt"
+            className="btn btn-alt w-full sm:w-auto"
             onClick={() => downloadCsv(`collection-${from}-${to}.csv`, [['Date', 'Receipts', 'Total'], ...d.byDay.map((x) => [x.date, x.receipts, x.total])])}
           >
             Download CSV

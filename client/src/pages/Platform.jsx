@@ -113,9 +113,9 @@ export default function Platform() {
 
       <div className="card space-y-3">
         <h3 className="text-base font-bold text-navy">Plan prices (₹ per month)</h3>
-        <div className="flex flex-wrap gap-4">
+        <div className="grid grid-cols-2 gap-3 sm:flex sm:flex-wrap sm:gap-4">
           {plans.map((p) => (
-            <Field key={p.id} id={`pr-${p.id}`} label={`${p.name} (${p.max_students ?? 'unlimited'})`} className="w-40">
+            <Field key={p.id} id={`pr-${p.id}`} label={`${p.name} (${p.max_students ?? 'unlimited'})`} className="sm:w-40">
               <input id={`pr-${p.id}`} type="number" min="0" className="inp" defaultValue={p.price_monthly ?? ''} placeholder="not set" onBlur={(e) => setPrice(p, e.target.value)} />
             </Field>
           ))}
@@ -167,26 +167,30 @@ export default function Platform() {
               <span className="text-xs font-medium text-muted">{s.students} students · {s.users} logins</span>
             </div>
 
-            <div className="flex flex-wrap items-end gap-2.5 text-sm">
-              <Field id={`p${s.id}`} label="Plan" className="w-36">
-                <select id={`p${s.id}`} className="inp" value={s.plan_id} onChange={(e) => patch(s.id, { planId: e.target.value }, 'Plan changed.')}>
-                  {PLANS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-                </select>
-              </Field>
-              <div className="pb-2 text-xs text-muted">Access until: <strong className="text-ink">{when(s.valid_until)}</strong></div>
-              <button type="button" className="btn btn-alt !min-h-10 !text-xs" onClick={() => patch(s.id, { extendDays: 30 }, 'Extended by 30 days.')}>+30 days</button>
-              <button type="button" className="btn btn-alt !min-h-10 !text-xs" onClick={() => patch(s.id, { status: s.status === 'active' ? 'suspended' : 'active' }, s.status === 'active' ? 'School suspended.' : 'School activated.')}>
-                {s.status === 'active' ? 'Suspend' : 'Activate'}
-              </button>
-              <button type="button" className="btn btn-saf !min-h-10 !text-xs" onClick={() => { setPayTarget(s); setPayForm({ amount: '', months: '12', note: '' }) }}>
-                Record payment
-              </button>
-              <button type="button" className="btn btn-alt !min-h-10 !text-xs" onClick={() => toggleHistory(s.id)}>
-                {history?.id === s.id ? 'Hide payments' : 'Payments'}
-              </button>
-              <button type="button" className="btn btn-alt !min-h-10 !text-xs" onClick={() => openReset(s)}>
-                {rp?.schoolId === s.id ? 'Close reset' : 'Reset admin password'}
-              </button>
+            <div className="space-y-2.5 text-sm">
+              <div className="flex flex-wrap items-end justify-between gap-2.5">
+                <Field id={`p${s.id}`} label="Plan" className="w-36">
+                  <select id={`p${s.id}`} className="inp" value={s.plan_id} onChange={(e) => patch(s.id, { planId: e.target.value }, 'Plan changed.')}>
+                    {PLANS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                  </select>
+                </Field>
+                <div className="pb-1 text-xs text-muted">Access until: <strong className="text-ink">{when(s.valid_until)}</strong></div>
+              </div>
+              <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+                <button type="button" className="btn btn-alt !min-h-10 !text-xs" onClick={() => patch(s.id, { extendDays: 30 }, 'Extended by 30 days.')}>+30 days</button>
+                <button type="button" className="btn btn-alt !min-h-10 !text-xs" onClick={() => patch(s.id, { status: s.status === 'active' ? 'suspended' : 'active' }, s.status === 'active' ? 'School suspended.' : 'School activated.')}>
+                  {s.status === 'active' ? 'Suspend' : 'Activate'}
+                </button>
+                <button type="button" className="btn btn-saf col-span-2 !min-h-10 !text-xs sm:col-span-1" onClick={() => { setPayTarget(s); setPayForm({ amount: '', months: '12', note: '' }) }}>
+                  Record payment
+                </button>
+                <button type="button" className="btn btn-alt !min-h-10 !text-xs" onClick={() => toggleHistory(s.id)}>
+                  {history?.id === s.id ? 'Hide payments' : 'Payments'}
+                </button>
+                <button type="button" className="btn btn-alt !min-h-10 !text-xs" onClick={() => openReset(s)}>
+                  {rp?.schoolId === s.id ? 'Close reset' : 'Reset password'}
+                </button>
+              </div>
             </div>
 
             {rp?.schoolId === s.id && (rp.admins.length ? (

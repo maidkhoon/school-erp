@@ -14,6 +14,35 @@ export async function api(path, { method = 'GET', body } = {}) {
   return data
 }
 
+/** Subscribe to an authenticated Server-Sent Events endpoint; returns an unsubscribe fn. */
+export function streamSse(path, onMessage) {
+  const ctrl = new AbortController()
+  ;(async () => {
+    try {
+      const res = await fetch(`/api${path}`, {
+        headers: { Accept: 'text/event-stream', ...(getToken() ? { Authorization: `Bearer ${getToken()}` } : {}) },
+        signal: ctrl.signal,
+      })
+      if (!res.ok || !res.body) return
+      const reader = res.body.getReader()
+      const dec = new TextDecoder()
+      let buf = ''
+      while (true) {
+        const { value, done } = await reader.read()
+        if (done) break
+        buf += dec.decode(value, { stream: true })
+        const parts = buf.split('\n\n')
+        buf = parts.pop() || ''
+        for (const chunk of parts) {
+          const line = chunk.split('\n').find((l) => l.startsWith('data: '))
+          if (line) try { onMessage(JSON.parse(line.slice(6))) } catch { /* ignore */ }
+        }
+      }
+    } catch { /* aborted or offline */ }
+  })()
+  return () => ctrl.abort()
+}
+
 export const todayIST = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })
 
 /** Indian number -> wa.me digits */

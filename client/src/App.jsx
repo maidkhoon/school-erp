@@ -30,6 +30,11 @@ import Timetable from './pages/Timetable'
 import Library from './pages/Library'
 import Transport from './pages/Transport'
 import Payroll from './pages/Payroll'
+import Certificates from './pages/Certificates'
+import CertificatePrint, { VerifyCertificate } from './pages/CertificatePrint'
+import Ptm from './pages/Ptm'
+import Expenses from './pages/Expenses'
+import Syllabus from './pages/Syllabus'
 
 const AuthCtx = createContext(null)
 export const useAuth = () => useContext(AuthCtx)
@@ -62,6 +67,9 @@ export default function App() {
         <Skeleton rows={4} />
       </div>
     )
+  }
+  if (pathname.startsWith('/verify/certificate/')) {
+    return <Routes><Route path="/verify/certificate/:qrHash" element={<VerifyCertificate />} /></Routes>
   }
   if (!user) {
     return (
@@ -104,6 +112,9 @@ export default function App() {
   if (pathname.startsWith('/progress-card/')) {
     return <Routes><Route path="/progress-card/:studentId" element={accountant ? <Navigate to="/" replace /> : <ProgressPrint />} /></Routes>
   }
+  if (pathname.startsWith('/certificate/')) {
+    return <Routes><Route path="/certificate/:id" element={admin || user.role === 'teacher' ? <CertificatePrint /> : <Navigate to="/" replace />} /></Routes>
+  }
   return (
     <AuthCtx.Provider value={{ user, logout, reload }}>
       <Shell>
@@ -124,6 +135,10 @@ export default function App() {
           <Route path="/library" element={admin || user.role === 'teacher' ? <Library /> : <Navigate to="/" replace />} />
           <Route path="/transport" element={adminOnly(<Transport />)} />
           <Route path="/payroll" element={adminOnly(<Payroll />)} />
+          <Route path="/certificates" element={admin || user.role === 'teacher' ? <Certificates /> : <Navigate to="/" replace />} />
+          <Route path="/ptm" element={admin || user.role === 'teacher' ? <Ptm /> : <Navigate to="/" replace />} />
+          <Route path="/expenses" element={admin || accountant ? <Expenses /> : <Navigate to="/" replace />} />
+          <Route path="/syllabus" element={accountant || user.role === 'parent' ? <Navigate to="/" replace /> : <Syllabus />} />
           <Route path="/settings" element={adminOnly(<Settings />)} />
           <Route path="/billing" element={adminOnly(<Billing />)} />
           <Route path="/privacy" element={<Privacy />} />

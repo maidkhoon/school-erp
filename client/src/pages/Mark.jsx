@@ -45,7 +45,7 @@ export function AbsentAlerts({ date, classId }) {
                   target="_blank"
                   rel="noopener noreferrer"
                   onClick={() => sent(s)}
-                  className={`btn !min-h-10 !text-xs ${s.alerted ? 'btn-alt' : 'btn-saf'}`}
+                  className={`btn !min-h-10 w-full !text-xs sm:w-auto ${s.alerted ? 'btn-alt' : 'btn-saf'}`}
                 >
                   {s.alerted ? <><IconCheck className="h-4 w-4" /> Alerted (send again)</> : 'WhatsApp parent'}
                 </a>
@@ -144,8 +144,8 @@ export default function Mark() {
 
       {data && (
         <>
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--navy-border)] bg-white p-3.5 shadow-xs">
-            <div className="flex flex-wrap items-center gap-2" aria-live="polite">
+          <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-[var(--navy-border)] bg-surface p-3 shadow-xs sm:p-3.5">
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2" aria-live="polite">
               <Badge tone="success">Present: {counts.P || 0}</Badge>
               <Badge tone="danger">Absent: {counts.A || 0}</Badge>
               <Badge tone="warn">Leave: {counts.L || 0}</Badge>
@@ -153,7 +153,7 @@ export default function Mark() {
             </div>
             <button
               type="button"
-              className="btn btn-alt !min-h-10 !text-xs"
+              className="btn btn-alt !min-h-10 w-full !text-xs sm:w-auto"
               disabled={!data.editable || !data.students.length}
               onClick={() => setMarks(Object.fromEntries(data.students.map((s) => [s.id, 'P'])))}
             >
@@ -170,14 +170,14 @@ export default function Mark() {
           ) : (
             <ul className="space-y-2">
               {data.students.map((s) => (
-                <li key={s.id} className="card flex flex-col gap-2.5 !p-3.5 sm:flex-row sm:items-center sm:justify-between">
+                <li key={s.id} className="card flex flex-col gap-2.5 !p-3 sm:flex-row sm:items-center sm:justify-between sm:!p-3.5">
                   <div className="flex items-baseline gap-2.5">
-                    <span className="inline-flex min-w-7 justify-center rounded-md bg-surface-2 px-1.5 py-0.5 text-xs font-semibold text-muted">
+                    <span className="inline-flex min-w-7 shrink-0 justify-center rounded-md bg-surface-2 px-1.5 py-0.5 text-xs font-semibold text-muted">
                       {s.roll_no ?? '-'}
                     </span>
-                    <span className="font-semibold text-ink">{s.name}</span>
+                    <span className="min-w-0 font-semibold text-ink">{s.name}</span>
                   </div>
-                  <div className="grid grid-cols-3 gap-2 sm:flex" role="group" aria-label={`Attendance for ${s.name}`}>
+                  <div className="grid grid-cols-3 gap-1.5 sm:flex sm:gap-2" role="group" aria-label={`Attendance for ${s.name}`}>
                     {OPTS.map(([k, label, on, off]) => (
                       <button
                         key={k}
@@ -185,7 +185,7 @@ export default function Mark() {
                         disabled={!data.editable}
                         aria-pressed={marks[s.id] === k}
                         onClick={() => setMarks((m) => ({ ...m, [s.id]: k }))}
-                        className={`min-h-11 rounded-xl border px-3 py-2 text-sm font-semibold transition sm:min-w-22 ${
+                        className={`min-h-11 rounded-xl border px-1.5 py-2 text-xs font-semibold transition sm:min-w-22 sm:px-3 sm:text-sm ${
                           marks[s.id] === k ? on : `bg-white ${off}`
                         }`}
                       >
@@ -198,19 +198,25 @@ export default function Mark() {
             </ul>
           )}
 
-          <div className="sticky bottom-14 z-20 -mx-4 border-t border-[var(--navy-border)] bg-cream/95 px-4 py-3 backdrop-blur md:bottom-0 md:mx-0 md:rounded-2xl md:border">
-            <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-20 -mx-3.5 border-t border-[var(--navy-border)] bg-cream/95 px-3.5 py-2.5 backdrop-blur md:bottom-0 md:mx-0 md:rounded-2xl md:border md:px-4 md:py-3">
+            <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
               <button
                 type="button"
                 className="btn btn-saf w-full sm:w-auto"
                 disabled={busy || !data.editable || !data.students.length}
                 onClick={save}
               >
-                {busy ? 'Saving…' : 'Save attendance'}
+                {busy
+                  ? 'Saving…'
+                  : unmarked > 0
+                    ? `Save attendance (${unmarked} left)`
+                    : 'Save attendance'}
               </button>
-              <div className="w-full sm:w-auto sm:flex-1">
-                <Alert msg={msg} />
-              </div>
+              {msg && (
+                <div className="w-full sm:w-auto sm:flex-1">
+                  <Alert msg={msg} />
+                </div>
+              )}
             </div>
           </div>
 

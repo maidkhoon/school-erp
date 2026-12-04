@@ -50,36 +50,59 @@ export default function Payroll() {
 
       {tab === 'payslips' && (
         <div className="space-y-4">
-          <div className="card flex flex-wrap items-end justify-between gap-3">
-            <Field id="pmo" label="Month" className="w-44">
+          <div className="card flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
+            <Field id="pmo" label="Month" className="w-full sm:w-44">
               <input id="pmo" type="month" className="inp" value={month} onChange={(e) => setMonth(e.target.value)} />
             </Field>
-            <button type="button" className="btn btn-saf" onClick={generate}>Generate payslips for {month}</button>
+            <button type="button" className="btn btn-saf w-full sm:w-auto" onClick={generate}>Generate payslips for {month}</button>
           </div>
 
           {!slips.length ? (
             <EmptyState title="No payslips for this month" body="Configure staff salaries first, then click Generate payslips." />
           ) : (
-            <div className="card overflow-x-auto p-0">
-              <table className="w-full text-sm">
-                <thead><tr><th>Staff</th><th>Basic</th><th>Allowances</th><th>Deductions</th><th>Net pay</th><th>Status</th><th><span className="sr-only">Action</span></th></tr></thead>
-                <tbody>
-                  {slips.map((p) => (
-                    <tr key={p.id}>
-                      <td className="font-semibold text-ink">{p.name}<br /><span className="text-xs font-normal text-muted">{p.designation}</span></td>
-                      <td>{inr(p.basic)}</td>
-                      <td>{inr(p.allowances)}</td>
-                      <td>{inr(p.deductions)}</td>
-                      <td className="font-bold text-navy">{inr(p.net_pay)}</td>
-                      <td>{p.paid_on ? <Badge tone="success">Paid {p.paid_on}</Badge> : <Badge tone="warn">Pending</Badge>}</td>
-                      <td className="text-right">
-                        {!p.paid_on && <button type="button" className="font-medium text-navy underline" onClick={() => markPaid(p.id)}>Mark paid</button>}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <>
+              <ul className="space-y-2.5 md:hidden">
+                {slips.map((p) => (
+                  <li key={p.id} className="card space-y-2 !p-3.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-semibold text-ink">{p.name}</p>
+                        {p.designation && <p className="text-xs text-muted">{p.designation}</p>}
+                      </div>
+                      {p.paid_on ? <Badge tone="success">Paid {p.paid_on}</Badge> : <Badge tone="warn">Pending</Badge>}
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
+                      <span>Basic {inr(p.basic)} · Allow {inr(p.allowances)} · Ded {inr(p.deductions)}</span>
+                      <span className="text-sm font-bold text-navy">Net {inr(p.net_pay)}</span>
+                    </div>
+                    {!p.paid_on && (
+                      <button type="button" className="btn btn-alt !min-h-9 w-full !text-xs" onClick={() => markPaid(p.id)}>Mark paid</button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+
+              <div className="card hidden overflow-x-auto p-0 md:block">
+                <table className="w-full text-sm">
+                  <thead><tr><th>Staff</th><th>Basic</th><th>Allowances</th><th>Deductions</th><th>Net pay</th><th>Status</th><th><span className="sr-only">Action</span></th></tr></thead>
+                  <tbody>
+                    {slips.map((p) => (
+                      <tr key={p.id}>
+                        <td className="font-semibold text-ink">{p.name}<br /><span className="text-xs font-normal text-muted">{p.designation}</span></td>
+                        <td>{inr(p.basic)}</td>
+                        <td>{inr(p.allowances)}</td>
+                        <td>{inr(p.deductions)}</td>
+                        <td className="font-bold text-navy">{inr(p.net_pay)}</td>
+                        <td>{p.paid_on ? <Badge tone="success">Paid {p.paid_on}</Badge> : <Badge tone="warn">Pending</Badge>}</td>
+                        <td className="text-right">
+                          {!p.paid_on && <button type="button" className="font-medium text-navy underline" onClick={() => markPaid(p.id)}>Mark paid</button>}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
         </div>
       )}
@@ -88,8 +111,8 @@ export default function Payroll() {
         !salaries.length ? <EmptyState title="No active staff" body="Add staff members in the Staff tab first." /> : (
           <div className="space-y-3">
             {salaries.map((s) => (
-              <div key={s.staff_id} className="card grid gap-3 sm:grid-cols-5 sm:items-end">
-                <div>
+              <div key={s.staff_id} className="card grid grid-cols-2 gap-3 sm:grid-cols-5 sm:items-end">
+                <div className="col-span-2 sm:col-span-1">
                   <p className="font-bold text-navy">{s.name}</p>
                   <p className="text-xs text-muted">{s.designation || 'Staff'}</p>
                 </div>
@@ -99,10 +122,10 @@ export default function Payroll() {
                 <Field id={`sa-${s.staff_id}`} label="Allowances (₹)">
                   <input id={`sa-${s.staff_id}`} type="number" min="0" className="inp" value={s.allowances} onChange={(e) => updateSal(s.staff_id, 'allowances', e.target.value)} />
                 </Field>
-                <Field id={`sd-${s.staff_id}`} label="Deductions (₹)">
+                <Field id={`sd-${s.staff_id}`} label="Deductions (₹)" className="col-span-2 sm:col-span-1">
                   <input id={`sd-${s.staff_id}`} type="number" min="0" className="inp" value={s.deductions} onChange={(e) => updateSal(s.staff_id, 'deductions', e.target.value)} />
                 </Field>
-                <button type="button" className="btn btn-alt" onClick={() => saveSalary(s)}>Save</button>
+                <button type="button" className="btn btn-alt col-span-2 sm:col-span-1" onClick={() => saveSalary(s)}>Save</button>
               </div>
             ))}
           </div>

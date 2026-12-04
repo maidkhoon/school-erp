@@ -36,6 +36,28 @@ const db = await connect()
 await db.query(fs.readFileSync(path.join(here, '../sql/schema.sql'), 'utf8'))
 console.log('Schema applied.')
 
+// Ordered incremental migrations (server/sql/migrations/*.sql)
+await db.query('CREATE TABLE IF NOT EXISTS schema_migrations (filename TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())')
+const migDir = path.join(here, '../sql/migrations')
+if (fs.existsSync(migDir)) {
+  const files = fs.readdirSync(migDir).filter((f) => f.endsWith('.sql')).sort()
+  const done = new Set((await db.query('SELECT filename FROM schema_migrations')).rows.map((r) => r.filename))
+  for (const f of files) {
+    if (done.has(f)) continue
+    const sql = fs.readFileSync(path.join(migDir, f), 'utf8')
+    await db.query('BEGIN')
+    try {
+      await db.query(sql)
+      await db.query('INSERT INTO schema_migrations (filename) VALUES ($1)', [f])
+      await db.query('COMMIT')
+      console.log(`Migration applied: ${f}`)
+    } catch (e) {
+      await db.query('ROLLBACK')
+      throw e
+    }
+  }
+}
+
 // Platform owner (can create/suspend schools, cannot see school data)
 const sup = await db.query("SELECT count(*)::int AS n FROM users WHERE role='super_admin'")
 if (sup.rows[0].n === 0) {

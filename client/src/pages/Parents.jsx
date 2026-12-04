@@ -86,9 +86,9 @@ function StudentLogins() {
             {s.phone && <span className="text-xs text-muted">· {s.phone}</span>}
             {!s.active && <Badge tone="danger">Disabled</Badge>}
           </div>
-          <div className="flex gap-3 text-sm">
-            <button type="button" className="font-medium text-navy underline" onClick={() => setPwUser(s)}>Reset password</button>
-            <button type="button" className="font-medium text-navy underline" onClick={() => patch(s.id, { active: !s.active }, s.active ? 'Login disabled.' : 'Login enabled.')}>
+          <div className="flex flex-wrap gap-2 text-xs sm:gap-3 sm:text-sm">
+            <button type="button" className="rounded-lg bg-surface-2/80 px-2.5 py-1.5 font-medium text-navy underline sm:bg-transparent sm:p-0" onClick={() => setPwUser(s)}>Reset password</button>
+            <button type="button" className="rounded-lg bg-surface-2/80 px-2.5 py-1.5 font-medium text-navy underline sm:bg-transparent sm:p-0" onClick={() => patch(s.id, { active: !s.active }, s.active ? 'Login disabled.' : 'Login enabled.')}>
               {s.active ? 'Disable' : 'Enable'}
             </button>
           </div>
@@ -167,12 +167,12 @@ export default function Parents() {
                 <span className="text-xs text-muted">{p.email || 'no email'} · {p.phone || 'no mobile'}</span>
                 {!p.active && <Badge tone="danger">Disabled</Badge>}
               </div>
-              <div className="flex flex-wrap gap-3 text-sm">
-                <button type="button" className="font-medium text-navy underline" onClick={() => setPwUser(p)}>Reset password</button>
-                <button type="button" className="font-medium text-navy underline" onClick={() => patch(p.id, { active: !p.active }, p.active ? 'Login disabled.' : 'Login enabled.')}>
+              <div className="flex flex-wrap gap-2 text-xs sm:gap-3 sm:text-sm">
+                <button type="button" className="rounded-lg bg-surface-2/80 px-2.5 py-1.5 font-medium text-navy underline sm:bg-transparent sm:p-0" onClick={() => setPwUser(p)}>Reset password</button>
+                <button type="button" className="rounded-lg bg-surface-2/80 px-2.5 py-1.5 font-medium text-navy underline sm:bg-transparent sm:p-0" onClick={() => patch(p.id, { active: !p.active }, p.active ? 'Login disabled.' : 'Login enabled.')}>
                   {p.active ? 'Disable' : 'Enable'}
                 </button>
-                <button type="button" className="font-medium text-navy underline" onClick={() => setRelink({ id: p.id, picked: p.students })}>Change students</button>
+                <button type="button" className="rounded-lg bg-surface-2/80 px-2.5 py-1.5 font-medium text-navy underline sm:bg-transparent sm:p-0" onClick={() => setRelink({ id: p.id, picked: p.students })}>Change students</button>
               </div>
             </div>
             <p className="text-sm text-muted">Children: <strong className="font-medium text-ink">{p.students.map((s) => s.name).join(', ') || 'none'}</strong></p>

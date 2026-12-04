@@ -37,7 +37,7 @@ function TermBox({ term, terms = [], pick }) {
   const [t, setT] = useState(term)
   useEffect(() => setT(term), [term])
   return (
-    <Field id="pterm" label="Term / period" className="w-44">
+    <Field id="pterm" label="Term / period" className="w-full sm:w-44">
       <input id="pterm" className="inp" list="pterms" maxLength={40} value={t} onChange={(e) => setT(e.target.value)} onBlur={() => pick(t)} onKeyDown={(e) => e.key === 'Enter' && pick(t)} />
       <datalist id="pterms">{terms.map((x) => <option key={x} value={x} />)}</datalist>
     </Field>
@@ -54,33 +54,34 @@ function Skills({ title, hint, skills, vals, setVals, editable }) {
       </div>
       <div className="divide-y divide-[var(--navy-border)]">
         {skills.map((s) => (
-          <div key={s.id} className="grid gap-2 py-2.5 sm:grid-cols-[1fr_6.5rem_1fr] sm:items-center">
-            <p className="text-sm font-medium text-ink">{s.name}</p>
-            {editable ? (
-              <>
+          <div key={s.id} className="space-y-2 py-2.5 sm:grid sm:grid-cols-[1fr_6.5rem_1fr] sm:items-center sm:gap-2 sm:space-y-0">
+            <div className="flex items-center justify-between gap-2 sm:contents">
+              <p className="text-sm font-medium text-ink">{s.name}</p>
+              {editable ? (
                 <select
                   aria-label={`${s.name} score`}
-                  className="inp"
+                  className="inp !w-28 shrink-0 sm:!w-full"
                   value={vals[s.id]?.score ?? ''}
                   onChange={(e) => setVals((v) => ({ ...v, [s.id]: { ...v[s.id], score: e.target.value } }))}
                 >
                   <option value="">-/10</option>
                   {SCORES.map((n) => <option key={n} value={n}>{n}/10</option>)}
                 </select>
-                <input
-                  aria-label={`${s.name} note`}
-                  className="inp"
-                  maxLength={300}
-                  placeholder="Optional note…"
-                  value={vals[s.id]?.notes ?? ''}
-                  onChange={(e) => setVals((v) => ({ ...v, [s.id]: { ...v[s.id], notes: e.target.value } }))}
-                />
-              </>
-            ) : (
-              <>
+              ) : (
                 <div><Badge tone={s.score != null ? 'brand' : 'neutral'}>{s.score ?? '-'} / 10</Badge></div>
-                <p className="text-sm text-muted">{s.notes || '—'}</p>
-              </>
+              )}
+            </div>
+            {editable ? (
+              <input
+                aria-label={`${s.name} note`}
+                className="inp"
+                maxLength={300}
+                placeholder="Optional note…"
+                value={vals[s.id]?.notes ?? ''}
+                onChange={(e) => setVals((v) => ({ ...v, [s.id]: { ...v[s.id], notes: e.target.value } }))}
+              />
+            ) : (
+              <p className="text-sm text-muted">{s.notes || '—'}</p>
             )}
           </div>
         ))}
@@ -176,20 +177,20 @@ export default function Progress() {
     <div className="space-y-5">
       <PageHeader title="Progress card" subtitle="Score school skills out of 10 and review parent-rated home skills." />
 
-      <div className="card flex flex-wrap items-end gap-3">
-        <Field id="pc" label="Class" className="min-w-36">
+      <div className="card grid gap-3 sm:flex sm:flex-wrap sm:items-end">
+        <Field id="pc" label="Class" className="w-full sm:w-auto sm:min-w-36">
           <select id="pc" className="inp" value={classId} onChange={(e) => setClassId(e.target.value)}>
             {classes.map((c) => <option key={c.id} value={c.id}>{c.name} {c.section}</option>)}
           </select>
         </Field>
-        <Field id="ps" label="Student" className="min-w-44 flex-1">
+        <Field id="ps" label="Student" className="w-full sm:min-w-44 sm:flex-1">
           <select id="ps" className="inp" value={studentId} onChange={(e) => setStudentId(e.target.value)}>
             {students.map((s) => <option key={s.id} value={s.id}>{s.roll_no ? `${s.roll_no}. ` : ''}{s.name}</option>)}
           </select>
         </Field>
         {d && <TermBox term={term} terms={d.terms} pick={pick} />}
         {d && (teacher ? (
-          <Field id="pat" label="Assessment type">
+          <Field id="pat" label="Assessment type" className="w-full sm:w-auto">
             <select id="pat" className="inp" value={atype} onChange={(e) => setAtype(e.target.value)}>
               <option value="">- choose -</option>
               <option value="FA">FA · Formative</option>
@@ -198,7 +199,7 @@ export default function Progress() {
           </Field>
         ) : d.assessmentType && <Badge tone="brand">Assessment: {d.assessmentType}</Badge>)}
         {d && (
-          <a className="btn btn-alt" href={printLink(studentId, term)} target="_blank" rel="noreferrer">
+          <a className="btn btn-alt w-full sm:w-auto" href={printLink(studentId, term)} target="_blank" rel="noreferrer">
             <IconPrint className="h-4 w-4" /> Print card
           </a>
         )}

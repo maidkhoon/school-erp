@@ -19,7 +19,24 @@ function parseCsv(text) {
   return body.map((r) => Object.fromEntries(keys.map((k, i) => [k, (r[i] || '').trim()])))
 }
 
-const empty = { admission_no: '', name: '', class_id: '', roll_no: '', guardian_name: '', guardian_phone: '' }
+const empty = { admission_no: '', name: '', class_id: '', roll_no: '', guardian_name: '', guardian_phone: '', blood_group: '', dob: '', rfid_tag: '', photo: '' }
+
+function toPhoto(file) {
+  return new Promise((resolve, reject) => {
+    const img = new Image()
+    const url = URL.createObjectURL(file)
+    img.onload = () => {
+      const k = Math.min(1, 200 / Math.max(img.width, img.height))
+      const c = document.createElement('canvas')
+      c.width = Math.max(1, Math.round(img.width * k)); c.height = Math.max(1, Math.round(img.height * k))
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height)
+      URL.revokeObjectURL(url)
+      resolve(c.toDataURL('image/jpeg', 0.82))
+    }
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Could not read image file')) }
+    img.src = url
+  })
+}
 
 export default function Students() {
   const [classes, setClasses] = useState([])
@@ -71,13 +88,13 @@ export default function Students() {
         title="Students & classes"
         subtitle={`${list.length} student${list.length === 1 ? '' : 's'} shown`}
         actions={
-          <>
+          <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto">
             <label className="btn btn-alt cursor-pointer">
               Import CSV
               <input type="file" accept=".csv,text/csv" className="sr-only" onChange={importCsv} />
             </label>
             <button type="button" className="btn btn-saf" onClick={() => setForm({ ...empty, class_id: filter })}>Add student</button>
-          </>
+          </div>
         }
       />
 
@@ -94,14 +111,14 @@ export default function Students() {
           <p className="w-full text-xs text-muted">CSV header: admission_no, name, class, section, roll_no, guardian_name, guardian_phone. Existing admission numbers are updated.</p>
         </div>
 
-        <form onSubmit={addClass} className="card flex flex-wrap items-end gap-3" aria-label="Add class">
-          <Field id="cn" label="New class" className="min-w-36 flex-1">
+        <form onSubmit={addClass} className="card grid grid-cols-[1fr_5.5rem] items-end gap-3 sm:flex sm:flex-wrap" aria-label="Add class">
+          <Field id="cn" label="New class" className="sm:min-w-36 sm:flex-1">
             <input id="cn" className="inp" placeholder="e.g. Class VII" value={newClass.name} onChange={(e) => setNewClass({ ...newClass, name: e.target.value })} required />
           </Field>
-          <Field id="cs" label="Section" className="w-28">
+          <Field id="cs" label="Section" className="sm:w-28">
             <input id="cs" className="inp" placeholder="A" value={newClass.section} onChange={(e) => setNewClass({ ...newClass, section: e.target.value })} />
           </Field>
-          <button className="btn btn-alt">Add class</button>
+          <button className="btn btn-alt col-span-2 w-full sm:w-auto">Add class</button>
         </form>
       </div>
 
@@ -122,9 +139,9 @@ export default function Students() {
                     <p className="font-semibold text-ink">{s.name}</p>
                     <p className="text-xs text-muted">Adm. {s.admission_no} · Roll {s.roll_no ?? '-'} · {s.class_name} {s.section}</p>
                   </div>
-                  <div className="flex gap-2 text-xs">
-                    <button type="button" className="font-semibold text-navy underline" onClick={() => setForm(s)}>Edit</button>
-                    <button type="button" className="font-semibold text-danger underline" onClick={() => setConfirmDel(s)}>Remove</button>
+                  <div className="flex shrink-0 gap-1.5 text-xs">
+                    <button type="button" className="rounded-lg bg-surface-2/80 px-2.5 py-1.5 font-semibold text-navy underline" onClick={() => setForm(s)}>Edit</button>
+                    <button type="button" className="rounded-lg bg-red-50 px-2.5 py-1.5 font-semibold text-danger underline" onClick={() => setConfirmDel(s)}>Remove</button>
                   </div>
                 </div>
                 {(s.guardian_name || s.guardian_phone) && (
@@ -172,7 +189,30 @@ export default function Students() {
             <Field id="rn" label="Roll no."><input id="rn" type="number" className="inp" value={form.roll_no || ''} onChange={set('roll_no')} /></Field>
             <Field id="gn" label="Guardian name"><input id="gn" className="inp" value={form.guardian_name || ''} onChange={set('guardian_name')} /></Field>
             <Field id="gp" label="Guardian phone"><input id="gp" type="tel" className="inp" value={form.guardian_phone || ''} onChange={set('guardian_phone')} /></Field>
-            <div className="flex justify-end gap-2 pt-2 sm:col-span-2">
+            <Field id="bg" label="Blood group">
+              <select id="bg" className="inp" value={form.blood_group || ''} onChange={set('blood_group')}>
+                <option value="">—</option>
+                {['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'].map((g) => <option key={g} value={g}>{g}</option>)}
+              </select>
+            </Field>
+            <Field id="dob" label="Date of birth"><input id="dob" type="date" className="inp" value={form.dob || ''} onChange={set('dob')} /></Field>
+            <Field id="rfid" label="RFID / Biometric tag" className="sm:col-span-2"><input id="rfid" className="inp font-mono" value={form.rfid_tag || ''} onChange={set('rfid_tag')} placeholder="Optional card UID (falls back to admission no.)" /></Field>
+            <Field id="sphoto" label="ID card photo" className="sm:col-span-2">
+              <div className="flex items-center gap-3">
+                {form.photo && <img src={form.photo} alt="" className="h-12 w-12 rounded-lg border object-cover" />}
+                <input
+                  id="sphoto"
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  onChange={async (e) => {
+                    const f = e.target.files?.[0]; e.target.value = ''
+                    if (f) setForm((cur) => ({ ...cur, photo: '' })) || toPhoto(f).then((p) => setForm((cur) => ({ ...cur, photo: p }))).catch((err) => setMsg({ err: true, text: err.message }))
+                  }}
+                />
+                {form.photo && <button type="button" className="text-xs text-danger underline" onClick={() => setForm((cur) => ({ ...cur, photo: null }))}>Remove</button>}
+              </div>
+            </Field>
+            <div className="grid grid-cols-2 gap-2 pt-2 sm:col-span-2 sm:flex sm:justify-end">
               <button type="button" className="btn btn-alt" onClick={() => setForm(null)}>Cancel</button>
               <button className="btn btn-saf">Save student</button>
             </div>

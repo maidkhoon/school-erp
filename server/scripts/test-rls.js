@@ -35,7 +35,7 @@ try {
   ok(await count(A.s, 'schools') === 1, 'school A sees only its own school row')
   ok(await count(A.s, 'attendance') === 1 && await count(A.s, 'attendance', `WHERE student_id=${B.st}`) === 0, "child table (attendance) follows the student's school")
   ok(await count(A.s, 'users', 'WHERE school_id IS NULL') === 0, 'platform owner user is invisible to schools')
-  for (const t of ['classes', 'fee_heads', 'fee_charges', 'fee_payments', 'exams', 'notices', 'audit_log', 'staff']) ok(await count(A.s, t, `WHERE school_id=${B.s}`) === 0, `${t}: no rows of other school`)
+  for (const t of ['classes', 'fee_heads', 'fee_charges', 'fee_payments', 'exams', 'notices', 'audit_log', 'staff', 'certificates', 'ptm_slots', 'expenses', 'syllabus_topics', 'biometric_devices', 'gps_pings', 'user_push_tokens']) ok(await count(A.s, t, `WHERE school_id=${B.s}`) === 0, `${t}: no rows of other school`)
   try { await as(A.s, "INSERT INTO classes (school_id,name) VALUES ($1,'hack')", [B.s]); ok(false, 'insert into another school is rejected') } catch { ok(true, 'insert into another school is rejected') }
   ok((await as(A.s, "UPDATE students SET name='pwned' WHERE school_id=$1", [B.s])).rowCount === 0, 'update of another school affects 0 rows')
   ok((await as(A.s, 'DELETE FROM classes WHERE school_id=$1', [B.s])).rowCount === 0, 'delete in another school affects 0 rows')

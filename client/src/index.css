@@ -51,6 +51,7 @@
 
 html {
   -webkit-tap-highlight-color: transparent;
+  overflow-x: clip;
 }
 
 body {
@@ -59,6 +60,17 @@ body {
   font-family: 'Inter', 'Noto Sans Devanagari', system-ui, -apple-system, sans-serif;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
+  overflow-x: clip;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 :focus-visible {
@@ -74,9 +86,15 @@ body {
   border-radius: 0.75rem;
   background: #fff;
   padding: 0.55rem 0.85rem;
-  font-size: 0.9375rem;
+  font-size: 1rem;
   color: var(--color-ink);
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+@media (min-width: 640px) {
+  .inp {
+    font-size: 0.9375rem;
+  }
 }
 
 .inp:focus {
@@ -156,9 +174,16 @@ body {
 .card {
   background: var(--color-surface);
   border: 1px solid var(--navy-border);
-  border-radius: 1rem;
-  padding: 1.125rem;
+  border-radius: 0.875rem;
+  padding: 0.9375rem;
   box-shadow: var(--shadow-card);
+}
+
+@media (min-width: 640px) {
+  .card {
+    border-radius: 1rem;
+    padding: 1.125rem;
+  }
 }
 }
 
@@ -173,8 +198,15 @@ th {
 
 td,
 th {
-  padding: 0.65rem 0.75rem;
+  padding: 0.5rem 0.625rem;
   border-bottom: 1px solid rgba(15, 39, 66, 0.08);
+}
+
+@media (min-width: 640px) {
+  td,
+  th {
+    padding: 0.65rem 0.75rem;
+  }
 }
 
 @media print {

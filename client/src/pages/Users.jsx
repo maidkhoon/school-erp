@@ -87,11 +87,11 @@ export default function Users() {
                   {!u.active && <Badge tone="danger">Disabled</Badge>}
                   <span className="text-xs text-muted">{u.email || 'no email'} · {u.phone || 'no mobile'}</span>
                 </div>
-                <div className="flex flex-wrap gap-3 text-sm">
-                  <button type="button" className="font-medium text-navy underline" onClick={() => setModal({ kind: 'email', user: u })}>Email</button>
-                  <button type="button" className="font-medium text-navy underline" onClick={() => setModal({ kind: 'phone', user: u })}>Mobile</button>
-                  <button type="button" className="font-medium text-navy underline" onClick={() => setModal({ kind: 'pw', user: u })}>Reset password</button>
-                  <button type="button" className="font-medium text-navy underline" onClick={() => patch(u.id, { active: !u.active }, u.active ? 'Login disabled.' : 'Login enabled.')}>
+                <div className="flex flex-wrap gap-2 text-xs sm:gap-3 sm:text-sm">
+                  <button type="button" className="rounded-lg bg-surface-2/80 px-2.5 py-1.5 font-medium text-navy underline sm:bg-transparent sm:p-0" onClick={() => setModal({ kind: 'email', user: u })}>Email</button>
+                  <button type="button" className="rounded-lg bg-surface-2/80 px-2.5 py-1.5 font-medium text-navy underline sm:bg-transparent sm:p-0" onClick={() => setModal({ kind: 'phone', user: u })}>Mobile</button>
+                  <button type="button" className="rounded-lg bg-surface-2/80 px-2.5 py-1.5 font-medium text-navy underline sm:bg-transparent sm:p-0" onClick={() => setModal({ kind: 'pw', user: u })}>Reset password</button>
+                  <button type="button" className="rounded-lg bg-surface-2/80 px-2.5 py-1.5 font-medium text-navy underline sm:bg-transparent sm:p-0" onClick={() => patch(u.id, { active: !u.active }, u.active ? 'Login disabled.' : 'Login enabled.')}>
                     {u.active ? 'Disable' : 'Enable'}
                   </button>
                 </div>

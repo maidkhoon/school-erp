@@ -1,0 +1,31 @@
+{
+  "expo": {
+    "name": "FTAS School ERP",
+    "slug": "ftas-school-erp",
+    "version": "1.0.0",
+    "scheme": "ftaserp",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "in.ftas.schoolerp"
+    },
+    "android": {
+      "package": "in.ftas.schoolerp",
+      "googleServicesFile": "./google-services.json",
+      "permissions": ["POST_NOTIFICATIONS", "INTERNET"]
+    },
+    "plugins": [
+      [
+        "expo-notifications",
+        {
+          "color": "#0f2742",
+          "defaultChannel": "default"
+        }
+      ]
+    ],
+    "extra": {
+      "apiUrl": "https://erp.ftas.in/api"
+    }
+  }
+}

@@ -3,12 +3,12 @@ import { IconAlert, IconCheck, IconClose } from './Icons'
 
 export function PageHeader({ title, subtitle, actions }) {
   return (
-    <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
-      <div>
+    <div className="mb-4 flex flex-col gap-3 sm:mb-5 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between">
+      <div className="min-w-0">
         <h2 className="text-xl font-bold tracking-tight text-navy sm:text-2xl">{title}</h2>
         {subtitle && <p className="mt-0.5 text-sm text-muted">{subtitle}</p>}
       </div>
-      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+      {actions && <div className="flex flex-wrap items-center gap-2 sm:shrink-0">{actions}</div>}
     </div>
   )
 }
@@ -67,7 +67,7 @@ export function StatCard({ label, value, tone = 'brand', hint }) {
 export function Tabs({ items, value, onChange, label }) {
   return (
     <div
-      className="flex gap-2 overflow-x-auto pb-1"
+      className="no-scrollbar -mx-3.5 flex gap-2 overflow-x-auto px-3.5 pb-1 sm:mx-0 sm:px-0"
       role="tablist"
       aria-label={label}
     >
@@ -80,7 +80,7 @@ export function Tabs({ items, value, onChange, label }) {
             role="tab"
             aria-selected={active}
             onClick={() => onChange(k)}
-            className={`inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border px-4 py-2 text-sm font-semibold transition ${
+            className={`inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition sm:min-h-11 sm:px-4 sm:py-2 sm:text-sm ${
               active
                 ? 'border-saffron bg-saffron text-[#1b1305] shadow-xs'
                 : 'border-navy/15 bg-white text-navy hover:bg-[var(--navy-soft)]'
@@ -150,14 +150,15 @@ export function Modal({ open, onClose, title, children, maxWidth = 'max-w-md' })
       aria-label={title}
       onClick={(e) => { if (e.target === e.currentTarget) onClose() }}
     >
-      <div className={`w-full ${maxWidth} rounded-t-2xl bg-white p-5 shadow-xl sm:rounded-2xl`}>
+      <div className={`max-h-[90dvh] w-full overflow-y-auto ${maxWidth} rounded-t-2xl bg-surface p-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-xl sm:rounded-2xl sm:p-5`}>
+        <div className="mx-auto mb-2.5 h-1 w-10 rounded-full bg-navy/20 sm:hidden" aria-hidden="true" />
         <div className="mb-3 flex items-center justify-between gap-3">
-          <h3 className="text-lg font-bold text-navy">{title}</h3>
+          <h3 className="min-w-0 truncate text-lg font-bold text-navy">{title}</h3>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="inline-flex h-10 w-10 items-center justify-center rounded-full text-muted hover:bg-surface-2"
+            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-muted hover:bg-surface-2"
           >
             <IconClose />
           </button>
@@ -172,7 +173,7 @@ export function ConfirmModal({ open, onClose, onConfirm, title, message, confirm
   return (
     <Modal open={open} onClose={onClose} title={title} maxWidth="max-w-sm">
       <p className="text-sm text-muted">{message}</p>
-      <div className="mt-5 flex flex-wrap justify-end gap-2">
+      <div className="mt-5 grid grid-cols-2 gap-2 sm:flex sm:justify-end">
         <button type="button" className="btn btn-alt" onClick={onClose} disabled={busy}>Cancel</button>
         <button type="button" className={`btn ${danger ? 'btn-danger' : 'btn-saf'}`} onClick={onConfirm} disabled={busy}>
           {busy ? 'Please wait…' : confirmLabel}
@@ -220,7 +221,7 @@ export function PromptModal({
             autoFocus
           />
         </Field>
-        <div className="flex justify-end gap-2">
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:justify-end">
           <button type="button" className="btn btn-alt" onClick={onClose}>Cancel</button>
           <button className="btn btn-saf">{submitLabel}</button>
         </div>

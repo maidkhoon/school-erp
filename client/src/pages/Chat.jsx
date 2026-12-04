@@ -121,7 +121,7 @@ function Bubble({ m, mine, name, onReply, jump, threadKey, threadId }) {
           aria-label="Reply"
           title="Reply"
           onClick={() => onReply(m)}
-          className="px-1.5 text-muted opacity-0 hover:text-navy focus:opacity-100 group-hover:opacity-100"
+          className="px-1.5 py-1 text-muted opacity-65 hover:text-navy focus:opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
         >
           ↩
         </button>
@@ -354,17 +354,17 @@ function Thread({ id, me, onBack }) {
   if (!info) return err ? <Alert msg={{ err: true, text: err }} /> : <Skeleton rows={5} />
   const lost = info.members.filter((m) => !m.has_key)
   return (
-    <div className="card flex h-[max(30rem,calc(100dvh-8rem))] flex-col p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--navy-border)] pb-3">
-        <div>
+    <div className="card flex h-[calc(100dvh-9rem-env(safe-area-inset-bottom))] min-h-[22rem] flex-col p-3 sm:p-4 md:h-[calc(100dvh-5.5rem)]">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--navy-border)] pb-2.5 sm:pb-3">
+        <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <button type="button" className="btn btn-alt !min-h-9 !px-2.5 !text-xs md:hidden" onClick={onBack}>← Back</button>
-            <h3 className="font-bold text-navy">{info.student.name}</h3>
-            <span className="text-xs text-muted">{info.student.class_name} {info.student.section}</span>
+            <button type="button" className="btn btn-alt !min-h-9 shrink-0 !px-2.5 !text-xs md:hidden" onClick={onBack}>← Back</button>
+            <h3 className="truncate font-bold text-navy">{info.student.name}</h3>
+            <span className="shrink-0 text-xs text-muted">{info.student.class_name} {info.student.section}</span>
           </div>
-          <p className="mt-0.5 flex items-center gap-1 text-xs text-muted">
-            <IconLock className="h-3.5 w-3.5 text-forest" />
-            <span>End-to-end encrypted · {info.members.map((m) => m.name).join(', ')}</span>
+          <p className="mt-0.5 flex items-center gap-1 truncate text-xs text-muted">
+            <IconLock className="h-3.5 w-3.5 shrink-0 text-forest" />
+            <span className="truncate">End-to-end encrypted · {info.members.map((m) => m.name).join(', ')}</span>
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -402,14 +402,14 @@ function Thread({ id, me, onBack }) {
       ))}
 
       {me.role !== 'student' && (
-        <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-xs" role="group" aria-label="Filter messages">
+        <div className="no-scrollbar mt-2 flex items-center gap-1.5 overflow-x-auto pb-0.5 text-xs" role="group" aria-label="Filter messages">
           {[['all', 'All', msgs.length], ['hw', TAGS.hw, counts.hw], ['result', TAGS.result, counts.result], ['progress', TAGS.progress, counts.progress], ['files', '📎 Files', counts.files]].map(([v, label, n]) => (
             <button
               key={v}
               type="button"
               aria-pressed={filter === v}
               onClick={() => setFilter(v)}
-              className={`rounded-full px-3 py-1 font-medium transition ${
+              className={`shrink-0 rounded-full px-3 py-1 font-medium transition ${
                 filter === v ? 'bg-navy text-white' : 'bg-surface-2 text-ink hover:bg-[var(--navy-soft)]'
               }`}
             >
@@ -417,7 +417,7 @@ function Thread({ id, me, onBack }) {
             </button>
           ))}
           {filter !== 'all' && shown.length > 0 && (
-            <button type="button" className="ml-auto font-semibold text-navy underline" onClick={downloadRecord}>Download record</button>
+            <button type="button" className="ml-auto shrink-0 font-semibold text-navy underline" onClick={downloadRecord}>Download record</button>
           )}
         </div>
       )}
@@ -460,27 +460,31 @@ function Thread({ id, me, onBack }) {
         </p>
       )}
 
-      <form onSubmit={send} className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
-        <label htmlFor="msg" className="sr-only">Message</label>
-        <label
-          className={`btn btn-alt shrink-0 cursor-pointer !px-3 ${key.current ? '' : 'pointer-events-none opacity-50'}`}
-          title="Attach a photo or document (max 5 MB)"
-          aria-label="Attach file"
-        >
-          📎
-          <input type="file" className="sr-only" onChange={pick} accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv" disabled={!key.current} />
-        </label>
+      <form onSubmit={send} className="space-y-1.5 sm:flex sm:items-center sm:gap-2 sm:space-y-0">
         {me.role !== 'student' && (
-          <select aria-label="Message type" title="Message type (Auto guesses from the words)" className="inp w-auto shrink-0 px-2.5" value={tag} onChange={(e) => setTag(e.target.value)} disabled={!key.current}>
-            <option value="auto">Auto</option>
-            <option value="hw">Homework</option>
-            <option value="result">Test/exam</option>
-            <option value="progress">Progress</option>
-            <option value="none">General</option>
-          </select>
+          <div className="flex items-center gap-2 sm:contents">
+            <select aria-label="Message type" title="Message type (Auto guesses from the words)" className="inp !min-h-9 w-auto shrink-0 px-2.5 text-xs sm:!min-h-11 sm:text-sm" value={tag} onChange={(e) => setTag(e.target.value)} disabled={!key.current}>
+              <option value="auto">Tag: Auto</option>
+              <option value="hw">Homework</option>
+              <option value="result">Test/exam</option>
+              <option value="progress">Progress</option>
+              <option value="none">General</option>
+            </select>
+          </div>
         )}
-        <input id="msg" className="inp min-w-36 flex-1" value={text} maxLength={4000} onChange={(e) => setText(e.target.value)} placeholder="Write a message…" disabled={!key.current} autoComplete="off" />
-        <button className="btn btn-saf shrink-0" disabled={!key.current || busy || (!text.trim() && !file)}>{busy ? '…' : 'Send'}</button>
+        <div className="flex items-center gap-1.5 sm:flex-1 sm:gap-2">
+          <label htmlFor="msg" className="sr-only">Message</label>
+          <label
+            className={`btn btn-alt shrink-0 cursor-pointer !px-3 ${key.current ? '' : 'pointer-events-none opacity-50'}`}
+            title="Attach a photo or document (max 5 MB)"
+            aria-label="Attach file"
+          >
+            📎
+            <input type="file" className="sr-only" onChange={pick} accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv" disabled={!key.current} />
+          </label>
+          <input id="msg" className="inp min-w-0 flex-1" value={text} maxLength={4000} onChange={(e) => setText(e.target.value)} placeholder="Write a message…" disabled={!key.current} autoComplete="off" />
+          <button className="btn btn-saf shrink-0 !px-3.5 sm:!px-4" disabled={!key.current || busy || (!text.trim() && !file)}>{busy ? '…' : 'Send'}</button>
+        </div>
       </form>
 
       <ConfirmModal

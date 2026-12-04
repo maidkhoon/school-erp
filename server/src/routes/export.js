@@ -28,6 +28,11 @@ const TABLES = {
   student_transport: 'SELECT * FROM student_transport WHERE school_id=$1 ORDER BY student_id',
   staff_salaries: 'SELECT * FROM staff_salaries WHERE school_id=$1 ORDER BY staff_id',
   staff_payslips: 'SELECT * FROM staff_payslips WHERE school_id=$1 ORDER BY id',
+  certificates: 'SELECT * FROM certificates WHERE school_id=$1 ORDER BY id',
+  ptm_slots: 'SELECT * FROM ptm_slots WHERE school_id=$1 ORDER BY id',
+  expenses: 'SELECT id, category, amount, expense_date, vendor, bill_key, notes, created_at FROM expenses WHERE school_id=$1 ORDER BY id',
+  syllabus_topics: 'SELECT * FROM syllabus_topics WHERE school_id=$1 ORDER BY id',
+  biometric_devices: 'SELECT id, name, device_code, active, last_seen_at, created_at FROM biometric_devices WHERE school_id=$1 ORDER BY id',
 }
 
 r.get('/', async (req, res) => {

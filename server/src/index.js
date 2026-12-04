@@ -17,6 +17,11 @@ import billing from './routes/billing.js'
 import chat from './routes/chat.js'
 import progress from './routes/progress.js'
 import { admissions, timetable, library, transport, payroll } from './routes/operations.js'
+import certificates, { publicCertVerify } from './routes/certificates.js'
+import ptm from './routes/ptm.js'
+import expenses from './routes/expenses.js'
+import syllabus from './routes/syllabus.js'
+import { publicIntegrations, biometricAdmin } from './routes/integrations.js'
 import { pool } from './db.js'
 import { logError } from './errors.js'
 
@@ -39,6 +44,8 @@ app.get('/api/health', async (_req, res) => {
 })
 app.use('/api/auth', auth)
 app.use('/api/public', publicRouter)
+app.use('/api/verify', publicCertVerify)
+app.use('/api/integrations', publicIntegrations)
 app.use('/api/platform', platformRouter)
 app.use('/api/billing', billing)
 app.use('/api/fees', fees)
@@ -53,6 +60,11 @@ app.use('/api/timetable', timetable)
 app.use('/api/library', library)
 app.use('/api/transport', transport)
 app.use('/api/payroll', payroll)
+app.use('/api/certificates', certificates)
+app.use('/api/ptm', ptm)
+app.use('/api/expenses', expenses)
+app.use('/api/syllabus', syllabus)
+app.use('/api/biometric', biometricAdmin)
 app.use('/api/export', exportData)
 app.use('/api', academic)
 app.use('/api', attendance)

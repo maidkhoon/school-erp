@@ -81,16 +81,16 @@ export default function Billing() {
         {b.price_monthly ? <p className="text-sm text-muted">{inr(b.price_monthly)} per month</p> : null}
 
         {b.online && b.price_monthly ? (
-          <div className="flex flex-wrap items-end gap-3 border-t border-[var(--navy-border)] pt-3">
-            <Field id="mo" label="Renew for">
+          <div className="flex flex-col gap-3 border-t border-[var(--navy-border)] pt-3 sm:flex-row sm:flex-wrap sm:items-end">
+            <Field id="mo" label="Renew for" className="w-full sm:w-auto">
               <select id="mo" className="inp" value={months} onChange={(e) => setMonths(Number(e.target.value))}>
                 {[1, 3, 6, 12, 24].map((m) => <option key={m} value={m}>{m} month{m > 1 ? 's' : ''}</option>)}
               </select>
             </Field>
-            <button type="button" className="btn btn-saf" disabled={busy} onClick={pay}>
+            <button type="button" className="btn btn-saf w-full sm:w-auto" disabled={busy} onClick={pay}>
               {busy ? 'Please wait…' : `Pay ${inr(b.price_monthly * months)}`}
             </button>
-            <button type="button" className="btn btn-alt" disabled={busy} onClick={subscribe}>
+            <button type="button" className="btn btn-alt w-full sm:w-auto" disabled={busy} onClick={subscribe}>
               Set up monthly auto-renew
             </button>
           </div>
@@ -106,20 +106,33 @@ export default function Billing() {
         {b.payments.length === 0 ? (
           <p className="px-4 py-5 text-sm text-muted">No payments yet.</p>
         ) : (
-          <table className="mt-2 w-full text-left text-sm">
-            <thead><tr><th scope="col">Date</th><th scope="col">Amount</th><th scope="col">Months</th><th scope="col">Paid until</th><th scope="col"><span className="sr-only">Receipt</span></th></tr></thead>
-            <tbody>
+          <>
+            <ul className="mt-2 divide-y divide-[var(--navy-border)] px-4 pb-2 md:hidden">
               {b.payments.map((p) => (
-                <tr key={p.id}>
-                  <td>{day(p.paid_on)}</td>
-                  <td className="font-semibold">{inr(p.amount)}</td>
-                  <td>{p.months}</td>
-                  <td>{day(p.valid_to)}</td>
-                  <td className="text-right"><Link to={`/billing-receipt/${p.id}`} target="_blank" className="font-medium text-navy underline">Receipt</Link></td>
-                </tr>
+                <li key={p.id} className="flex items-center justify-between gap-2 py-2.5 text-sm">
+                  <div className="min-w-0">
+                    <p className="font-semibold text-ink">{inr(p.amount)} · {p.months} mo</p>
+                    <p className="text-xs text-muted">{day(p.paid_on)} → until {day(p.valid_to)}</p>
+                  </div>
+                  <Link to={`/billing-receipt/${p.id}`} target="_blank" className="btn btn-alt !min-h-9 shrink-0 !px-3 !text-xs">Receipt</Link>
+                </li>
               ))}
-            </tbody>
-          </table>
+            </ul>
+            <table className="mt-2 hidden w-full text-left text-sm md:table">
+              <thead><tr><th scope="col">Date</th><th scope="col">Amount</th><th scope="col">Months</th><th scope="col">Paid until</th><th scope="col"><span className="sr-only">Receipt</span></th></tr></thead>
+              <tbody>
+                {b.payments.map((p) => (
+                  <tr key={p.id}>
+                    <td>{day(p.paid_on)}</td>
+                    <td className="font-semibold">{inr(p.amount)}</td>
+                    <td>{p.months}</td>
+                    <td>{day(p.valid_to)}</td>
+                    <td className="text-right"><Link to={`/billing-receipt/${p.id}`} target="_blank" className="font-medium text-navy underline">Receipt</Link></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </>
         )}
       </section>
     </div>

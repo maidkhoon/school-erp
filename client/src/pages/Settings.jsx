@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { useAuth } from '../App'
-import { Alert, Field, PageHeader } from '../components/ui'
+import { Alert, Badge, Field, PageHeader } from '../components/ui'
 
 function toLogo(file) {
   return new Promise((resolve, reject) => {
@@ -91,6 +91,79 @@ export default function Settings() {
         </Field>
         <div className="sm:col-span-2"><button className="btn btn-saf">Save changes</button></div>
       </form>
+
+      <BiometricDevices setMsg={setMsg} />
     </div>
+  )
+}
+
+function BiometricDevices({ setMsg }) {
+  const [devices, setDevices] = useState([])
+  const [name, setName] = useState('')
+  const [code, setCode] = useState('')
+  const [newKey, setNewKey] = useState(null)
+
+  async function load() {
+    api('/biometric/devices').then(setDevices).catch(() => {})
+  }
+  useEffect(() => { load() }, [])
+
+  async function addDevice(e) {
+    e.preventDefault()
+    try {
+      const d = await api('/biometric/devices', { method: 'POST', body: { name, deviceCode: code } })
+      setNewKey(d)
+      setName(''); setCode('')
+      setMsg({ text: `Device "${d.name}" registered. Copy the API key now — it is shown once.` })
+      load()
+    } catch (x) { setMsg({ err: true, text: x.message }) }
+  }
+  async function delDevice(id) {
+    try { await api(`/biometric/devices/${id}`, { method: 'DELETE' }); load() }
+    catch (x) { setMsg({ err: true, text: x.message }) }
+  }
+
+  return (
+    <section className="card space-y-4" aria-label="Biometric and RFID devices">
+      <div>
+        <h3 className="text-base font-bold text-navy">Biometric / RFID attendance readers</h3>
+        <p className="text-xs text-muted">
+          Register school gate scanners to auto-mark daily student &amp; staff attendance via <code className="font-mono">POST /api/integrations/biometric/punch</code>.
+        </p>
+      </div>
+
+      {newKey && (
+        <div className="rounded-xl border border-forest bg-forest-soft p-3 text-xs space-y-1">
+          <p className="font-bold text-navy">New device credentials (shown once):</p>
+          <p>Device code: <code className="font-mono font-semibold">{newKey.device_code}</code></p>
+          <p>Header <code className="font-mono">X-Device-Key</code>: <code className="font-mono font-semibold select-all">{newKey.apiKey}</code></p>
+        </div>
+      )}
+
+      <form onSubmit={addDevice} className="grid gap-3 sm:grid-cols-3 sm:items-end">
+        <Field id="bdn" label="Device name *"><input id="bdn" className="inp" value={name} onChange={(e) => setName(e.target.value)} placeholder="Main Gate RFID" required /></Field>
+        <Field id="bdc" label="Device code *"><input id="bdc" className="inp font-mono" value={code} onChange={(e) => setCode(e.target.value)} placeholder="gate-1" minLength={3} required /></Field>
+        <button className="btn">Register device</button>
+      </form>
+
+      {devices.length > 0 && (
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead><tr><th>Name</th><th>Code</th><th>Status</th><th>Last seen</th><th><span className="sr-only">Action</span></th></tr></thead>
+            <tbody>
+              {devices.map((d) => (
+                <tr key={d.id}>
+                  <td className="font-semibold text-ink">{d.name}</td>
+                  <td className="font-mono text-xs">{d.device_code}</td>
+                  <td><Badge tone={d.active ? 'success' : 'danger'}>{d.active ? 'Active' : 'Disabled'}</Badge></td>
+                  <td className="text-xs text-muted">{d.last_seen_at ? new Date(d.last_seen_at).toLocaleString('en-IN') : 'Never'}</td>
+                  <td className="text-right"><button type="button" className="text-xs text-danger underline" onClick={() => delDevice(d.id)}>Delete</button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
   )
 }

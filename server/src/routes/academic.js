@@ -58,6 +58,8 @@ r.get('/students', async (req, res) => {
   res.json(rows)
 })
 
+const validPhoto = (p) => (p === null || p === undefined || p === '' ? null : (typeof p === 'string' && p.length <= 150000 && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(p) ? p : false))
+
 const clean = (b) => ({
   admission_no: String(b.admission_no || '').trim(),
   name: String(b.name || '').trim(),
@@ -65,23 +67,28 @@ const clean = (b) => ({
   roll_no: b.roll_no ? Number(b.roll_no) : null,
   guardian_name: b.guardian_name?.trim() || null,
   guardian_phone: b.guardian_phone ? String(b.guardian_phone).replace(/[^\d+]/g, '') : null,
+  blood_group: b.blood_group ? String(b.blood_group).trim().slice(0, 10) : null,
+  dob: b.dob && /^\d{4}-\d{2}-\d{2}$/.test(String(b.dob)) ? String(b.dob) : null,
+  rfid_tag: b.rfid_tag ? String(b.rfid_tag).trim().slice(0, 64) : null,
+  photo: validPhoto(b.photo),
 })
 
 r.post('/students', requireAdmin, async (req, res) => {
   const s = clean(req.body || {})
   if (!s.admission_no || !s.name) return res.status(400).json({ error: 'Admission no. and name are required' })
+  if (s.photo === false) return res.status(400).json({ error: 'Photo must be a PNG, JPEG or WebP image under 100 KB' })
   if (!(await ownClass(req.user.school_id, s.class_id))) return res.status(400).json({ error: 'Unknown class' })
   const max = await atStudentLimit(req.user.school_id)
   if (max !== null) return res.status(402).json({ error: limitMsg(max) })
   try {
     const { rows } = await q(
-      'INSERT INTO students (school_id,admission_no,name,class_id,roll_no,guardian_name,guardian_phone) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *',
-      [req.user.school_id, s.admission_no, s.name, s.class_id, s.roll_no, s.guardian_name, s.guardian_phone],
+      'INSERT INTO students (school_id,admission_no,name,class_id,roll_no,guardian_name,guardian_phone,blood_group,dob,rfid_tag,photo) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *',
+      [req.user.school_id, s.admission_no, s.name, s.class_id, s.roll_no, s.guardian_name, s.guardian_phone, s.blood_group, s.dob, s.rfid_tag, s.photo],
     )
     audit(req, 'student.create', 'student', rows[0].id, { admission_no: s.admission_no })
     res.status(201).json(rows[0])
   } catch (e) {
-    if (e.code === '23505') return res.status(409).json({ error: 'Admission number already exists' })
+    if (e.code === '23505') return res.status(409).json({ error: e.constraint?.includes('rfid') ? 'RFID tag already assigned' : 'Admission number already exists' })
     throw e
   }
 })
@@ -89,15 +96,17 @@ r.post('/students', requireAdmin, async (req, res) => {
 r.put('/students/:id', requireAdmin, async (req, res) => {
   const s = clean(req.body || {})
   if (!s.admission_no || !s.name) return res.status(400).json({ error: 'Admission no. and name are required' })
+  if (s.photo === false) return res.status(400).json({ error: 'Photo must be a PNG, JPEG or WebP image under 100 KB' })
   if (!(await ownClass(req.user.school_id, s.class_id))) return res.status(400).json({ error: 'Unknown class' })
   try {
-    const out = await q('UPDATE students SET admission_no=$1,name=$2,class_id=$3,roll_no=$4,guardian_name=$5,guardian_phone=$6 WHERE id=$7 AND school_id=$8',
-      [s.admission_no, s.name, s.class_id, s.roll_no, s.guardian_name, s.guardian_phone, Number(req.params.id), req.user.school_id])
+    const out = await q('UPDATE students SET admission_no=$1,name=$2,class_id=$3,roll_no=$4,guardian_name=$5,guardian_phone=$6,blood_group=$7,dob=$8,rfid_tag=$9,photo=COALESCE($10, photo) WHERE id=$11 AND school_id=$12',
+      [s.admission_no, s.name, s.class_id, s.roll_no, s.guardian_name, s.guardian_phone, s.blood_group, s.dob, s.rfid_tag, req.body?.photo === null ? null : s.photo, Number(req.params.id), req.user.school_id])
+    if (req.body?.photo === null) await q('UPDATE students SET photo=NULL WHERE id=$1 AND school_id=$2', [Number(req.params.id), req.user.school_id])
     if (!out.rowCount) return res.status(404).json({ error: 'Student not found' })
     audit(req, 'student.update', 'student', req.params.id)
     res.json({ ok: true })
   } catch (e) {
-    if (e.code === '23505') return res.status(409).json({ error: 'Admission number already exists' })
+    if (e.code === '23505') return res.status(409).json({ error: e.constraint?.includes('rfid') ? 'RFID tag already assigned' : 'Admission number already exists' })
     throw e
   }
 })

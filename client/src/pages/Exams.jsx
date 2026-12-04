@@ -89,7 +89,7 @@ function Marks() {
       )}
       {subjects.length > 0 && (
         <div className="card flex flex-wrap items-end justify-between gap-3">
-          <Field id="sb" label="Subject" className="min-w-52">
+          <Field id="sb" label="Subject" className="w-full sm:w-auto sm:min-w-52">
             <select id="sb" className="inp" value={subjectId} onChange={(e) => setSubjectId(e.target.value)}>
               {subjects.map((s) => <option key={s.id} value={s.id}>{s.subject} (max {s.max_marks})</option>)}
             </select>
@@ -103,54 +103,22 @@ function Marks() {
         </div>
       )}
       {data && (
-        <div className="card space-y-4">
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr>
-                  <th>Roll</th><th>Name</th>
-                  {split ? (<><th>Theory /{data.subject.theory_max}</th><th>Internal /{data.subject.internal_max}</th></>) : <th>Marks</th>}
-                  <th>Absent</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.students.map((s) => (
-                  <tr key={s.id}>
-                    <td className="text-muted">{s.roll_no ?? ''}</td>
-                    <td className="font-semibold text-ink">{s.name}</td>
-                    {split ? (
-                      <>
-                        <td>
-                          <input
-                            aria-label={`Theory marks for ${s.name}`}
-                            type="number" min="0" max={data.subject.theory_max} step="0.5" className="inp w-24"
-                            disabled={locked || vals[s.id]?.absent}
-                            value={vals[s.id]?.theoryMarks ?? ''}
-                            onChange={(e) => setVals({ ...vals, [s.id]: { ...vals[s.id], theoryMarks: e.target.value } })}
-                          />
-                        </td>
-                        <td>
-                          <input
-                            aria-label={`Internal marks for ${s.name}`}
-                            type="number" min="0" max={data.subject.internal_max} step="0.5" className="inp w-24"
-                            disabled={locked || vals[s.id]?.absent}
-                            value={vals[s.id]?.internalMarks ?? ''}
-                            onChange={(e) => setVals({ ...vals, [s.id]: { ...vals[s.id], internalMarks: e.target.value } })}
-                          />
-                        </td>
-                      </>
-                    ) : (
-                      <td>
-                        <input
-                          aria-label={`Marks for ${s.name}`}
-                          type="number" min="0" max={data.subject.max_marks} step="0.5" className="inp w-24"
-                          disabled={locked || vals[s.id]?.absent}
-                          value={vals[s.id]?.marks ?? ''}
-                          onChange={(e) => setVals({ ...vals, [s.id]: { ...vals[s.id], marks: e.target.value } })}
-                        />
-                      </td>
-                    )}
-                    <td>
+        <div className="space-y-4">
+          {/* Mobile stacked marks entry */}
+          <div className="space-y-2.5 md:hidden">
+            {!data.students.length ? (
+              <EmptyState title="No students in this class" body="Add students to this class to enter marks." />
+            ) : (
+              data.students.map((s) => (
+                <div key={s.id} className="card space-y-2.5 !p-3.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex min-w-0 items-baseline gap-2">
+                      <span className="inline-flex min-w-7 shrink-0 justify-center rounded-md bg-surface-2 px-1.5 py-0.5 text-xs font-semibold text-muted">
+                        {s.roll_no ?? '-'}
+                      </span>
+                      <span className="truncate font-semibold text-ink">{s.name}</span>
+                    </div>
+                    <label className="flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg border border-[var(--navy-border)] px-2.5 text-xs font-semibold text-ink">
                       <input
                         aria-label={`${s.name} absent`}
                         type="checkbox"
@@ -159,14 +127,116 @@ function Marks() {
                         checked={!!vals[s.id]?.absent}
                         onChange={(e) => setVals({ ...vals, [s.id]: { marks: '', theoryMarks: '', internalMarks: '', absent: e.target.checked } })}
                       />
-                    </td>
-                  </tr>
-                ))}
-                {!data.students.length && <tr><td colSpan={split ? 5 : 4} className="py-5 text-center text-muted">No students in this class.</td></tr>}
-              </tbody>
-            </table>
+                      Absent
+                    </label>
+                  </div>
+                  {split ? (
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <Field id={`m-th-${s.id}`} label={`Theory /${data.subject.theory_max}`}>
+                        <input
+                          id={`m-th-${s.id}`}
+                          type="number" min="0" max={data.subject.theory_max} step="0.5" className="inp"
+                          disabled={locked || vals[s.id]?.absent}
+                          value={vals[s.id]?.theoryMarks ?? ''}
+                          onChange={(e) => setVals({ ...vals, [s.id]: { ...vals[s.id], theoryMarks: e.target.value } })}
+                        />
+                      </Field>
+                      <Field id={`m-in-${s.id}`} label={`Internal /${data.subject.internal_max}`}>
+                        <input
+                          id={`m-in-${s.id}`}
+                          type="number" min="0" max={data.subject.internal_max} step="0.5" className="inp"
+                          disabled={locked || vals[s.id]?.absent}
+                          value={vals[s.id]?.internalMarks ?? ''}
+                          onChange={(e) => setVals({ ...vals, [s.id]: { ...vals[s.id], internalMarks: e.target.value } })}
+                        />
+                      </Field>
+                    </div>
+                  ) : (
+                    <input
+                      aria-label={`Marks for ${s.name}`}
+                      type="number" min="0" max={data.subject.max_marks} step="0.5" className="inp"
+                      placeholder={`Marks out of ${data.subject.max_marks}`}
+                      disabled={locked || vals[s.id]?.absent}
+                      value={vals[s.id]?.marks ?? ''}
+                      onChange={(e) => setVals({ ...vals, [s.id]: { ...vals[s.id], marks: e.target.value } })}
+                    />
+                  )}
+                </div>
+              ))
+            )}
           </div>
-          {!locked && data.students.length > 0 && <button type="button" className="btn btn-saf" onClick={save}>Save marks</button>}
+
+          {/* Desktop marks table */}
+          <div className="card hidden space-y-4 md:block">
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr>
+                    <th>Roll</th><th>Name</th>
+                    {split ? (<><th>Theory /{data.subject.theory_max}</th><th>Internal /{data.subject.internal_max}</th></>) : <th>Marks</th>}
+                    <th>Absent</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.students.map((s) => (
+                    <tr key={s.id}>
+                      <td className="text-muted">{s.roll_no ?? ''}</td>
+                      <td className="font-semibold text-ink">{s.name}</td>
+                      {split ? (
+                        <>
+                          <td>
+                            <input
+                              aria-label={`Theory marks for ${s.name}`}
+                              type="number" min="0" max={data.subject.theory_max} step="0.5" className="inp w-24"
+                              disabled={locked || vals[s.id]?.absent}
+                              value={vals[s.id]?.theoryMarks ?? ''}
+                              onChange={(e) => setVals({ ...vals, [s.id]: { ...vals[s.id], theoryMarks: e.target.value } })}
+                            />
+                          </td>
+                          <td>
+                            <input
+                              aria-label={`Internal marks for ${s.name}`}
+                              type="number" min="0" max={data.subject.internal_max} step="0.5" className="inp w-24"
+                              disabled={locked || vals[s.id]?.absent}
+                              value={vals[s.id]?.internalMarks ?? ''}
+                              onChange={(e) => setVals({ ...vals, [s.id]: { ...vals[s.id], internalMarks: e.target.value } })}
+                            />
+                          </td>
+                        </>
+                      ) : (
+                        <td>
+                          <input
+                            aria-label={`Marks for ${s.name}`}
+                            type="number" min="0" max={data.subject.max_marks} step="0.5" className="inp w-24"
+                            disabled={locked || vals[s.id]?.absent}
+                            value={vals[s.id]?.marks ?? ''}
+                            onChange={(e) => setVals({ ...vals, [s.id]: { ...vals[s.id], marks: e.target.value } })}
+                          />
+                        </td>
+                      )}
+                      <td>
+                        <input
+                          aria-label={`${s.name} absent`}
+                          type="checkbox"
+                          className="h-4 w-4"
+                          disabled={locked}
+                          checked={!!vals[s.id]?.absent}
+                          onChange={(e) => setVals({ ...vals, [s.id]: { marks: '', theoryMarks: '', internalMarks: '', absent: e.target.checked } })}
+                        />
+                      </td>
+                    </tr>
+                  ))}
+                  {!data.students.length && <tr><td colSpan={split ? 5 : 4} className="py-5 text-center text-muted">No students in this class.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {!locked && data.students.length > 0 && (
+            <div className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-20 -mx-3.5 border-t border-[var(--navy-border)] bg-cream/95 px-3.5 py-2.5 backdrop-blur md:static md:mx-0 md:border-0 md:bg-transparent md:p-0">
+              <button type="button" className="btn btn-saf w-full sm:w-auto" onClick={save}>Save marks</button>
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -207,7 +277,7 @@ function Remarks() {
           {rows.map((r) => (
             <div key={r.id} className="card space-y-3">
               <p className="font-bold text-navy">{r.roll_no ? `${r.roll_no}. ` : ''}{r.name}</p>
-              <div className="grid gap-3 sm:grid-cols-4">
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 sm:gap-3">
                 {CO_AREAS.map((area) => (
                   <Field key={area} id={`co-${r.id}-${area}`} label={area}>
                     <select
@@ -258,7 +328,7 @@ function Results() {
             <p className="text-sm text-muted">{d.subjects.length ? `Total out of ${d.maxTotal}` : 'No subjects set for this class yet.'}</p>
             <button
               type="button"
-              className="btn btn-alt"
+              className="btn btn-alt w-full sm:w-auto"
               disabled={!d.rows.length}
               onClick={() => downloadCsv(
                 `results-${d.exam.name}.csv`.replace(/\s+/g, '_'),
@@ -268,7 +338,40 @@ function Results() {
               Download CSV
             </button>
           </div>
-          <div className="overflow-x-auto">
+          <ul className="space-y-2.5 md:hidden">
+            {d.rows.map((r) => (
+              <li key={r.id} className="rounded-xl border border-[var(--navy-border)] bg-surface p-3 text-sm space-y-2">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="font-semibold text-ink">{r.roll_no ? `${r.roll_no}. ` : ''}{r.name}</p>
+                    <p className="text-xs text-muted">
+                      Total {r.total}/{d.maxTotal} · {r.percent ?? '-'}% · Grade {r.grade ?? '-'}{r.rank ? ` · Rank ${r.rank}` : ''}
+                    </p>
+                  </div>
+                  <Badge tone={r.result === 'FAIL' ? 'danger' : r.result === 'PASS' ? 'success' : 'neutral'}>{r.result}</Badge>
+                </div>
+                {d.subjects.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 text-xs">
+                    {d.subjects.map((s, i) => {
+                      const c = r.cells[i]
+                      return (
+                        <span key={s.id} className={`rounded-lg border px-2 py-0.5 ${c?.failed ? 'border-red-200 bg-red-50 font-semibold text-danger' : 'border-[var(--navy-border)] bg-surface-2/60 text-ink'}`}>
+                          {s.subject}: <b>{c ? (c.absent ? 'AB' : c.marks) : '-'}</b>/{s.max_marks}
+                        </span>
+                      )
+                    })}
+                  </div>
+                )}
+                {r.result !== 'PENDING' && (
+                  <div>
+                    <Link className="btn btn-alt !min-h-9 w-full !text-xs" to={`/reportcard/${d.exam.id}/${r.id}`} target="_blank">View report card</Link>
+                  </div>
+                )}
+              </li>
+            ))}
+            {!d.rows.length && <li className="py-5 text-center text-sm text-muted">No students in this class.</li>}
+          </ul>
+          <div className="hidden overflow-x-auto md:block">
             <table className="w-full text-sm">
               <thead>
                 <tr>
@@ -454,24 +557,24 @@ function Setup() {
           <h3 className="text-base font-bold text-navy">Subjects for this exam and class</h3>
           <p className="text-xs text-muted">Leave Theory/Internal blank for a single total mark, or fill both to split Theory + Internal.</p>
           {rows.map((r, i) => (
-            <div key={i} className="flex flex-wrap items-end gap-2">
-              <Field id={`s${i}`} label="Subject" className="min-w-36 flex-1">
+            <div key={i} className="grid grid-cols-2 gap-2.5 border-b border-[var(--navy-border)] pb-3 sm:flex sm:flex-wrap sm:items-end sm:gap-2 sm:border-0 sm:pb-0">
+              <Field id={`s${i}`} label="Subject" className="col-span-2 sm:min-w-36 sm:flex-1">
                 <input id={`s${i}`} className="inp" value={r.subject} onChange={(e) => set(i, 'subject', e.target.value)} disabled={exam.published} />
               </Field>
-              <Field id={`m${i}`} label="Max" className="w-20">
+              <Field id={`m${i}`} label="Max" className="sm:w-20">
                 <input id={`m${i}`} type="number" min="1" className="inp" value={r.theoryMax !== '' ? Number(r.theoryMax) + Number(r.internalMax || 0) : r.maxMarks} onChange={(e) => set(i, 'maxMarks', e.target.value)} disabled={exam.published || r.theoryMax !== ''} />
               </Field>
-              <Field id={`t${i}`} label="Theory" className="w-20">
-                <input id={`t${i}`} type="number" min="0" className="inp" placeholder="-" value={r.theoryMax} onChange={(e) => set(i, 'theoryMax', e.target.value)} disabled={exam.published} />
-              </Field>
-              <Field id={`in${i}`} label="Internal" className="w-20">
-                <input id={`in${i}`} type="number" min="0" className="inp" placeholder="-" value={r.internalMax} onChange={(e) => set(i, 'internalMax', e.target.value)} disabled={exam.published} />
-              </Field>
-              <Field id={`p${i}`} label="Pass" className="w-20">
+              <Field id={`p${i}`} label="Pass" className="sm:w-20">
                 <input id={`p${i}`} type="number" min="0" className="inp" value={r.passMarks} onChange={(e) => set(i, 'passMarks', e.target.value)} disabled={exam.published} />
               </Field>
+              <Field id={`t${i}`} label="Theory" className="sm:w-20">
+                <input id={`t${i}`} type="number" min="0" className="inp" placeholder="-" value={r.theoryMax} onChange={(e) => set(i, 'theoryMax', e.target.value)} disabled={exam.published} />
+              </Field>
+              <Field id={`in${i}`} label="Internal" className="sm:w-20">
+                <input id={`in${i}`} type="number" min="0" className="inp" placeholder="-" value={r.internalMax} onChange={(e) => set(i, 'internalMax', e.target.value)} disabled={exam.published} />
+              </Field>
               {!exam.published && (
-                <button type="button" className="mb-2 text-sm font-medium text-danger underline" onClick={() => setRows(rows.filter((_, j) => j !== i))}>Remove</button>
+                <button type="button" className="col-span-2 text-left text-sm font-medium text-danger underline sm:mb-2 sm:text-center" onClick={() => setRows(rows.filter((_, j) => j !== i))}>Remove subject</button>
               )}
             </div>
           ))}
@@ -488,18 +591,18 @@ function Setup() {
         <div className="card space-y-3">
           <h3 className="text-base font-bold text-navy">School grade scale</h3>
           <p className="text-xs text-muted">Minimum percentage required for each grade (must include a 0% floor).</p>
-          <div className="grid gap-2 sm:grid-cols-4">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             {scale.map(([min, grade], idx) => (
-              <div key={idx} className="flex items-center gap-2 rounded-xl border border-[var(--navy-border)] p-2">
+              <div key={idx} className="flex items-center gap-1.5 rounded-xl border border-[var(--navy-border)] p-2">
                 <input
-                  type="number" min="0" max="100" className="inp w-20" aria-label={`Min % row ${idx + 1}`}
+                  type="number" min="0" max="100" className="inp min-w-0 flex-1 !px-2" aria-label={`Min % row ${idx + 1}`}
                   value={min} onChange={(e) => setScale(scale.map((x, j) => (j === idx ? [Number(e.target.value), x[1]] : x)))}
                 />
                 <input
-                  className="inp w-16" maxLength={8} aria-label={`Grade row ${idx + 1}`}
+                  className="inp w-14 shrink-0 !px-2 text-center" maxLength={8} aria-label={`Grade row ${idx + 1}`}
                   value={grade} onChange={(e) => setScale(scale.map((x, j) => (j === idx ? [x[0], e.target.value] : x)))}
                 />
-                <button type="button" className="text-xs text-danger underline" onClick={() => setScale(scale.filter((_, j) => j !== idx))}>×</button>
+                <button type="button" className="px-1 text-base text-danger underline" aria-label="Remove grade" onClick={() => setScale(scale.filter((_, j) => j !== idx))}>×</button>
               </div>
             ))}
           </div>

@@ -20,8 +20,8 @@ export default function ReportCard() {
   const coEntries = Object.entries(card?.coGrades || {}).filter(([, v]) => v)
 
   return (
-    <main className="mx-auto my-6 max-w-2xl px-4 print:my-0 print:px-0">
-      <div className="card space-y-5 !border-2 p-6">
+    <main className="mx-auto my-4 max-w-2xl px-3.5 sm:my-6 sm:px-4 print:my-0 print:px-0">
+      <div className="card space-y-5 !border-2 p-4 sm:p-6">
         <header className="border-b border-[var(--navy-border)] pb-4 text-center">
           {b.logo && <img src={b.logo} alt="" className="mx-auto mb-2 h-16 object-contain" />}
           <h1 className="text-xl font-bold text-navy">{d.school}</h1>
@@ -30,14 +30,15 @@ export default function ReportCard() {
           {!d.exam.published && <div className="mt-2"><Badge tone="warn">DRAFT — results not published yet</Badge></div>}
         </header>
 
-        <dl className="grid grid-cols-2 gap-x-6 gap-y-1.5 rounded-xl bg-surface-2/60 p-3.5 text-sm">
+        <dl className="grid grid-cols-1 gap-x-6 gap-y-1.5 rounded-xl bg-surface-2/60 p-3.5 text-sm sm:grid-cols-2">
           <div><dt className="inline text-muted">Name: </dt><dd className="inline font-semibold text-ink">{student.name}</dd></div>
           <div><dt className="inline text-muted">Admission no.: </dt><dd className="inline">{student.admission_no}</dd></div>
           <div><dt className="inline text-muted">Class: </dt><dd className="inline">{student.class_name} {student.section}</dd></div>
           <div><dt className="inline text-muted">Roll no.: </dt><dd className="inline">{student.roll_no ?? '-'}</dd></div>
-          {student.guardian_name && <div className="col-span-2"><dt className="inline text-muted">Guardian: </dt><dd className="inline">{student.guardian_name}</dd></div>}
+          {student.guardian_name && <div className="sm:col-span-2"><dt className="inline text-muted">Guardian: </dt><dd className="inline">{student.guardian_name}</dd></div>}
         </dl>
 
+        <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
             <tr>
@@ -74,6 +75,7 @@ export default function ReportCard() {
             </tr>
           </tbody>
         </table>
+        </div>
 
         <div className="grid grid-cols-2 gap-2.5 text-center sm:grid-cols-4">
           {[

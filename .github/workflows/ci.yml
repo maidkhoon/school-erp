@@ -53,3 +53,7 @@ jobs:
           npm run test:chat
           npm run test:progress
           npm run test:extensions
+          npm run test:sprint1
+          npm run test:sprint2
+          npm run test:sprint3
+          npm run test:sprint4

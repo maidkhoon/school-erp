@@ -224,6 +224,22 @@ parentView.get('/children/:id/timetable', async (req, res) => {
   res.json(rows)
 })
 
+parentView.get('/children/:id/transport', async (req, res) => {
+  const st = await child(req, res); if (!st) return
+  const row = (await q(
+    `SELECT st.route_id, st.stop_name, r.name AS route_name, r.vehicle_no, r.driver_name, r.driver_phone, r.stops, r.monthly_fee::float8 AS monthly_fee
+     FROM student_transport st JOIN transport_routes r ON r.id=st.route_id
+     WHERE st.student_id=$1 AND st.school_id=$2`,
+    [st.id, req.user.school_id],
+  )).rows[0] || null
+  if (!row) return res.json({ assigned: false })
+  const latest = (await q(
+    'SELECT route_id, lat, lng, speed, heading, recorded_at FROM gps_pings WHERE school_id=$1 AND route_id=$2 ORDER BY id DESC LIMIT 1',
+    [req.user.school_id, row.route_id],
+  )).rows[0] || null
+  res.json({ assigned: true, ...row, latest })
+})
+
 // ---- notices (/api/notices) ----
 export const notices = Router()
 notices.use(requireAuth, requireSchool)
