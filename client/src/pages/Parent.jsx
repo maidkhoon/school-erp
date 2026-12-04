@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, getBranding, todayIST } from '../api'
 import { NoticeList } from './Notices'
+import { HomeworkList } from './Homework'
 import { ParentProgress } from './Progress'
 import { Alert, Badge, EmptyState, Field, Skeleton, StatCard, Tabs } from '../components/ui'
 
@@ -315,13 +316,15 @@ export default function Parent() {
   const [kid, setKid] = useState(null)
   const [tab, setTab] = useState('attendance')
   const [notices, setNotices] = useState([])
+  const [homework, setHomework] = useState([])
   useEffect(() => {
+    api('/homework').then(setHomework)
     api('/parent/children').then((k) => { setKids(k); setKid(k[0]?.id ?? null) })
     api('/notices').then(setNotices)
   }, [])
   if (!kids) return <Skeleton rows={5} />
   if (!kids.length) return <EmptyState title="No student linked" body="No student is linked to this login. Please contact the school office." />
-  const tabs = [['attendance', 'Attendance'], ['fees', 'Fees'], ['results', 'Results'], ['progress', 'Progress card'], ['timetable', 'Timetable'], ['ptm', 'PTM'], ['bus', 'Bus'], ['notices', 'Notices']]
+  const tabs = [['attendance', 'Attendance'], ['fees', 'Fees'], ['results', 'Results'], ['homework', 'Homework'], ['progress', 'Progress card'], ['timetable', 'Timetable'], ['ptm', 'PTM'], ['bus', 'Bus'], ['notices', 'Notices']]
   const current = kids.find((k) => k.id === kid)
 
   return (
@@ -362,6 +365,7 @@ export default function Parent() {
       {tab === 'ptm' && <ChildPtm id={kid} />}
       {tab === 'bus' && <ChildTransport id={kid} />}
       {tab === 'notices' && <NoticeList notices={notices} />}
+      {tab === 'homework' && <HomeworkList items={homework.filter((h) => !current?.class_id || h.class_id === current.class_id)} />}
     </div>
   )
 }

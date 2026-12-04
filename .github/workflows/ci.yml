@@ -44,6 +44,7 @@ jobs:
           npm run test:fees
           npm run test:exams
           npm run test:portal
+          npm run test:homework
           npm run test:platform
           npm run test:rls
           npm run test:branding

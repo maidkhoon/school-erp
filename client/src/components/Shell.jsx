@@ -35,6 +35,7 @@ function buildNav(user) {
       { to: '/', label: 'Chat', icon: IconChat, end: true, group: 'Student' },
       { to: '/progress', label: 'Progress card', icon: IconChart, group: 'Student' },
       { to: '/timetable', label: 'Timetable', icon: IconCalendarCheck, group: 'Student' },
+      { to: '/homework', label: 'Homework', icon: IconAcademic, group: 'Student' },
       { to: '/syllabus', label: 'Syllabus', icon: IconAcademic, group: 'Student' },
     ]
   }
@@ -48,6 +49,7 @@ function buildNav(user) {
     return [
       { to: '/', label: 'Attendance', icon: IconCalendarCheck, end: true, group: 'Daily', pin: true },
       { to: '/exams', label: 'Exams', icon: IconAcademic, group: 'Academics', pin: true },
+      { to: '/homework', label: 'Homework', icon: IconAcademic, group: 'Academics', pin: true },
       { to: '/progress', label: 'Progress', icon: IconChart, group: 'Academics' },
       { to: '/syllabus', label: 'Syllabus', icon: IconAcademic, group: 'Academics' },
       { to: '/timetable', label: 'Timetable', icon: IconCalendarCheck, group: 'Academics' },
@@ -68,6 +70,7 @@ function buildNav(user) {
     { to: '/expenses', label: 'Expenses & cashbook', icon: IconChart, group: 'Finance' },
     { to: '/payroll', label: 'Payroll', icon: IconRupee, group: 'Finance' },
     { to: '/exams', label: 'Exams', icon: IconAcademic, group: 'Academics' },
+    { to: '/homework', label: 'Homework', icon: IconAcademic, group: 'Academics' },
     { to: '/progress', label: 'Progress card', icon: IconChart, group: 'Academics' },
     { to: '/syllabus', label: 'Syllabus', icon: IconAcademic, group: 'Academics' },
     { to: '/timetable', label: 'Timetable', icon: IconCalendarCheck, group: 'Academics' },

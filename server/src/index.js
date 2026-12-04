@@ -21,6 +21,7 @@ import certificates, { publicCertVerify } from './routes/certificates.js'
 import ptm from './routes/ptm.js'
 import expenses from './routes/expenses.js'
 import syllabus from './routes/syllabus.js'
+import homework from './routes/homework.js'
 import { publicIntegrations, biometricAdmin } from './routes/integrations.js'
 import { pool } from './db.js'
 import { logError } from './errors.js'
@@ -64,6 +65,7 @@ app.use('/api/certificates', certificates)
 app.use('/api/ptm', ptm)
 app.use('/api/expenses', expenses)
 app.use('/api/syllabus', syllabus)
+app.use('/api/homework', homework)
 app.use('/api/biometric', biometricAdmin)
 app.use('/api/export', exportData)
 app.use('/api', academic)

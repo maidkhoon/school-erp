@@ -35,6 +35,7 @@ import CertificatePrint, { VerifyCertificate } from './pages/CertificatePrint'
 import Ptm from './pages/Ptm'
 import Expenses from './pages/Expenses'
 import Syllabus from './pages/Syllabus'
+import Homework from './pages/Homework'
 
 const AuthCtx = createContext(null)
 export const useAuth = () => useContext(AuthCtx)
@@ -139,6 +140,7 @@ export default function App() {
           <Route path="/ptm" element={admin || user.role === 'teacher' ? <Ptm /> : <Navigate to="/" replace />} />
           <Route path="/expenses" element={admin || accountant ? <Expenses /> : <Navigate to="/" replace />} />
           <Route path="/syllabus" element={accountant || user.role === 'parent' ? <Navigate to="/" replace /> : <Syllabus />} />
+          <Route path="/homework" element={['admin', 'teacher', 'student'].includes(user.role) ? <Homework /> : <Navigate to="/" replace />} />
           <Route path="/settings" element={adminOnly(<Settings />)} />
           <Route path="/billing" element={adminOnly(<Billing />)} />
           <Route path="/privacy" element={<Privacy />} />
