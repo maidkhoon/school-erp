@@ -1,10 +1,243 @@
-import { useCallback, useEffect, useState } from 'react'
-import { api } from '../api'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { api, downloadCsv } from '../api'
 import { useAuth } from '../App'
-import { Alert, Badge, EmptyState, Field, PageHeader } from '../components/ui'
+import { Alert, Badge, EmptyState, Field, Modal, PageHeader, Tabs } from '../components/ui'
 
 const NEXT_STATUS = { pending: 'in_progress', in_progress: 'completed', completed: 'pending' }
 const TONE = { pending: 'neutral', in_progress: 'warn', completed: 'success' }
+
+function parseCsv(text) {
+  const cleanText = String(text || '').replace(/^\uFEFF/, '')
+  const rows = []
+  let cur = [], v = '', q = false
+  for (let i = 0; i < cleanText.length; i++) {
+    const c = cleanText[i]
+    if (q) {
+      if (c === '"' && cleanText[i + 1] === '"') { v += '"'; i++ }
+      else if (c === '"') q = false
+      else v += c
+    } else if (c === '"') q = true
+    else if (c === ',') { cur.push(v); v = '' }
+    else if (c === '\n' || c === '\r') {
+      if (c === '\r' && cleanText[i + 1] === '\n') i++
+      cur.push(v); v = ''
+      if (cur.some((x) => x.trim())) rows.push(cur)
+      cur = []
+    } else v += c
+  }
+  cur.push(v)
+  if (cur.some((x) => x.trim())) rows.push(cur)
+  if (rows.length < 2) return []
+  const [head, ...body] = rows
+  const keys = head.map((h) => h.trim().toLowerCase().replace(/\s+/g, '_'))
+  return body.map((r) => {
+    const raw = Object.fromEntries(keys.map((k, i) => [k, (r[i] || '').trim()]))
+    return {
+      subject: raw.subject || '',
+      chapterName: raw.chapter_name || raw.chapter || raw.topic || raw.title || '',
+      status: raw.status || '',
+      class: raw.class || raw.class_name || '',
+      section: raw.section || '',
+    }
+  })
+}
+
+function parsePastedLines(text, defaultSubject) {
+  const sub = defaultSubject.trim()
+  const out = []
+  for (const rawLine of String(text || '').split(/\r?\n/)) {
+    const line = rawLine.trim().replace(/^[-*•]\s+/, '')
+    if (!line) continue
+    if (sub) {
+      out.push({ subject: sub, chapterName: line })
+      continue
+    }
+    const m = line.match(/^([^|,\t:]+?)\s*(?:\||,|\t|:)\s*(.+)$/)
+    if (m && m[1].trim() && m[2].trim()) {
+      out.push({ subject: m[1].trim(), chapterName: m[2].trim() })
+    }
+  }
+  return out
+}
+
+function ImportModal({ open, onClose, classes, classId, onImported }) {
+  const [mode, setMode] = useState('csv')
+  const [csvRows, setCsvRows] = useState([])
+  const [csvName, setCsvName] = useState('')
+  const [pasteSubject, setPasteSubject] = useState('')
+  const [pasteText, setPasteText] = useState('')
+  const [copyFrom, setCopyFrom] = useState('')
+  const [copyTopics, setCopyTopics] = useState([])
+  const [copyStatus, setCopyStatus] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+
+  const otherClasses = useMemo(() => classes.filter((c) => String(c.id) !== String(classId)), [classes, classId])
+  const currentClass = classes.find((c) => String(c.id) === String(classId))
+
+  useEffect(() => {
+    if (!open) return
+    setErr('')
+    if (!copyFrom && otherClasses[0]) setCopyFrom(String(otherClasses[0].id))
+  }, [open, copyFrom, otherClasses])
+
+  useEffect(() => {
+    if (!open || mode !== 'copy' || !copyFrom) return
+    setCopyTopics([])
+    api(`/syllabus?classId=${copyFrom}`).then((d) => setCopyTopics(d.topics || [])).catch((e) => setErr(e.message))
+  }, [open, mode, copyFrom])
+
+  const pasteRows = useMemo(() => parsePastedLines(pasteText, pasteSubject), [pasteText, pasteSubject])
+  const copyRows = useMemo(
+    () => copyTopics.map((t) => ({ subject: t.subject, chapterName: t.chapter_name, status: copyStatus ? t.status : 'pending' })),
+    [copyTopics, copyStatus],
+  )
+  const activeRows = mode === 'csv' ? csvRows : mode === 'paste' ? pasteRows : copyRows
+
+  async function pickCsv(e) {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    setErr('')
+    try {
+      const parsed = parseCsv(await file.text())
+      if (!parsed.length) return setErr('No data rows found. Make sure the first row is headers: subject,chapter')
+      setCsvName(file.name)
+      setCsvRows(parsed)
+    } catch (x) {
+      setErr(x.message)
+    }
+  }
+
+  async function submit() {
+    if (!activeRows.length) return
+    setBusy(true)
+    setErr('')
+    try {
+      const r = await api('/syllabus/import', {
+        method: 'POST',
+        body: { classId: classId ? Number(classId) : null, rows: activeRows },
+      })
+      setCsvRows([])
+      setCsvName('')
+      setPasteText('')
+      onImported(r)
+      onClose()
+    } catch (x) {
+      setErr(x.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const tabs = [
+    ['csv', 'CSV file'],
+    ['paste', 'Paste list'],
+    ...(otherClasses.length > 0 ? [['copy', 'Copy from class']] : []),
+  ]
+
+  const subjectCount = new Set(activeRows.map((r) => r.subject.toLowerCase()).filter(Boolean)).size
+
+  return (
+    <Modal open={open} onClose={onClose} title={`Import syllabus${currentClass ? ` · ${currentClass.name} ${currentClass.section || ''}` : ''}`} maxWidth="max-w-lg">
+      <div className="space-y-4">
+        <Tabs items={tabs} value={mode} onChange={(m) => { setMode(m); setErr('') }} label="Import method" />
+
+        {mode === 'csv' && (
+          <div className="space-y-3">
+            <div className="rounded-xl border border-[var(--navy-border)] bg-surface-2/50 p-3 text-xs text-muted space-y-1.5">
+              <p>Upload a CSV with columns <code className="font-mono text-ink">subject, chapter</code> (optional: <code className="font-mono text-ink">status</code>, <code className="font-mono text-ink">class, section</code>).</p>
+              <button
+                type="button"
+                className="font-semibold text-navy underline"
+                onClick={() => downloadCsv('syllabus-sample.csv', [
+                  ['subject', 'chapter', 'status'],
+                  ['Mathematics', 'Ch 1: Rational Numbers', 'pending'],
+                  ['Mathematics', 'Ch 2: Linear Equations in One Variable', 'pending'],
+                  ['Science', 'Ch 1: Crop Production and Management', 'completed'],
+                ])}
+              >
+                Download sample CSV
+              </button>
+            </div>
+            <label className="btn btn-alt w-full cursor-pointer">
+              {csvName ? `Selected: ${csvName}` : 'Choose CSV file'}
+              <input type="file" accept=".csv,text/csv" className="sr-only" onChange={pickCsv} />
+            </label>
+          </div>
+        )}
+
+        {mode === 'paste' && (
+          <div className="space-y-3">
+            <Field
+              id="imp-sub"
+              label="Subject (optional)"
+              hint="If filled, every line below is added to this subject. Leave blank to paste Subject: Chapter lines."
+            >
+              <input
+                id="imp-sub"
+                className="inp"
+                value={pasteSubject}
+                onChange={(e) => setPasteSubject(e.target.value)}
+                placeholder="e.g. Science (or leave blank for multi-subject)"
+              />
+            </Field>
+            <Field id="imp-txt" label="Chapters (one per line)">
+              <textarea
+                id="imp-txt"
+                rows={6}
+                className="inp font-mono text-xs sm:text-sm"
+                value={pasteText}
+                onChange={(e) => setPasteText(e.target.value)}
+                placeholder={pasteSubject.trim()
+                  ? 'Ch 1: Crop Production\nCh 2: Microorganisms\nCh 3: Coal and Petroleum'
+                  : 'Mathematics: Ch 1 Rational Numbers\nMathematics: Ch 2 Linear Equations\nScience: Ch 1 Crop Production'}
+              />
+            </Field>
+          </div>
+        )}
+
+        {mode === 'copy' && (
+          <div className="space-y-3">
+            <Field id="imp-cls" label="Copy chapters from class">
+              <select id="imp-cls" className="inp" value={copyFrom} onChange={(e) => setCopyFrom(e.target.value)}>
+                {otherClasses.map((c) => <option key={c.id} value={c.id}>{c.name} {c.section}</option>)}
+              </select>
+            </Field>
+            <label className="flex items-center gap-2 text-sm text-ink">
+              <input type="checkbox" className="h-4 w-4" checked={copyStatus} onChange={(e) => setCopyStatus(e.target.checked)} />
+              Keep completion status (unchecked imports all as pending)
+            </label>
+          </div>
+        )}
+
+        {activeRows.length > 0 && (
+          <div className="rounded-xl border border-[var(--navy-border)] bg-surface-2/40 p-3 text-xs space-y-1.5">
+            <p className="font-semibold text-navy">
+              Ready to import {activeRows.length} chapter{activeRows.length === 1 ? '' : 's'}
+              {subjectCount > 0 ? ` across ${subjectCount} subject${subjectCount === 1 ? '' : 's'}` : ''}
+            </p>
+            <ul className="max-h-28 space-y-0.5 overflow-y-auto text-muted">
+              {activeRows.slice(0, 6).map((r, i) => (
+                <li key={i} className="truncate">• <strong className="text-ink">{r.subject || '?'}</strong>: {r.chapterName || '?'}</li>
+              ))}
+              {activeRows.length > 6 && <li>…and {activeRows.length - 6} more</li>}
+            </ul>
+          </div>
+        )}
+
+        {err && <Alert msg={{ err: true, text: err }} />}
+
+        <div className="grid grid-cols-2 gap-2 pt-1 sm:flex sm:justify-end">
+          <button type="button" className="btn btn-alt" onClick={onClose} disabled={busy}>Cancel</button>
+          <button type="button" className="btn btn-saf" disabled={busy || !activeRows.length} onClick={submit}>
+            {busy ? 'Importing…' : `Import ${activeRows.length || ''} chapter${activeRows.length === 1 ? '' : 's'}`}
+          </button>
+        </div>
+      </div>
+    </Modal>
+  )
+}
 
 export default function Syllabus() {
   const { user } = useAuth()
@@ -13,6 +246,8 @@ export default function Syllabus() {
   const [classes, setClasses] = useState([])
   const [classId, setClassId] = useState('')
   const [data, setData] = useState({ topics: [], summary: [] })
+  const [subjectFilter, setSubjectFilter] = useState('ALL')
+  const [importOpen, setImportOpen] = useState(false)
   const [msg, setMsg] = useState(null)
   const [form, setForm] = useState({ subject: '', chapterName: '' })
 
@@ -25,7 +260,7 @@ export default function Syllabus() {
     if (student) return api('/syllabus').then(setData).catch((e) => setMsg({ err: true, text: e.message }))
     if (classId) return api(`/syllabus?classId=${classId}`).then(setData).catch((e) => setMsg({ err: true, text: e.message }))
   }, [student, classId])
-  useEffect(() => { load() }, [load])
+  useEffect(() => { setSubjectFilter('ALL'); load() }, [load])
 
   async function add(e) {
     e.preventDefault()
@@ -48,9 +283,27 @@ export default function Syllabus() {
     catch (x) { setMsg({ err: true, text: x.message }) }
   }
 
+  function onImported(r) {
+    const parts = [`Added ${r.added}`]
+    if (r.skipped) parts.push(`skipped ${r.skipped} duplicate${r.skipped === 1 ? '' : 's'}`)
+    if (r.errors?.length) parts.push(`issues: ${r.errors.slice(0, 3).join('; ')}`)
+    setMsg({ err: r.errors?.length > 0 && r.added === 0, text: `${parts.join(', ')}.` })
+    load()
+  }
+
+  const visibleTopics = subjectFilter === 'ALL' ? data.topics : data.topics.filter((t) => t.subject === subjectFilter)
+
   return (
     <div className="space-y-5">
-      <PageHeader title="Syllabus tracker" subtitle="Track chapter-wise completion percentage across subjects." />
+      <PageHeader
+        title="Syllabus tracker"
+        subtitle="Track chapter-wise completion percentage across subjects."
+        actions={canEdit && classId ? (
+          <button type="button" className="btn btn-saf w-full sm:w-auto" onClick={() => setImportOpen(true)}>
+            Import syllabus
+          </button>
+        ) : null}
+      />
       <Alert msg={msg} />
 
       {!student && (
@@ -88,12 +341,42 @@ export default function Syllabus() {
         </form>
       )}
 
+      {data.summary.length > 1 && (
+        <div className="no-scrollbar -mx-3.5 flex items-center gap-1.5 overflow-x-auto px-3.5 pb-1 sm:mx-0 sm:px-0" role="group" aria-label="Filter by subject">
+          <button
+            type="button"
+            onClick={() => setSubjectFilter('ALL')}
+            className={`shrink-0 rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
+              subjectFilter === 'ALL' ? 'border-navy bg-navy text-white' : 'border-[var(--navy-border)] bg-surface text-ink hover:bg-[var(--navy-soft)]'
+            }`}
+          >
+            All ({data.topics.length})
+          </button>
+          {data.summary.map((s) => (
+            <button
+              key={s.subject}
+              type="button"
+              onClick={() => setSubjectFilter(s.subject)}
+              className={`shrink-0 rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
+                subjectFilter === s.subject ? 'border-navy bg-navy text-white' : 'border-[var(--navy-border)] bg-surface text-ink hover:bg-[var(--navy-soft)]'
+              }`}
+            >
+              {s.subject} ({s.total})
+            </button>
+          ))}
+        </div>
+      )}
+
       {!data.topics.length ? (
-        <EmptyState title="No syllabus chapters yet" body={canEdit ? 'Add chapters above to start tracking progress.' : 'No syllabus chapters added for this class yet.'} />
+        <EmptyState
+          title="No syllabus chapters yet"
+          body={canEdit ? 'Add chapters above or import a syllabus via CSV / paste list.' : 'No syllabus chapters added for this class yet.'}
+          action={canEdit && classId ? <button type="button" className="btn btn-saf" onClick={() => setImportOpen(true)}>Import syllabus</button> : null}
+        />
       ) : (
         <>
           <ul className="space-y-2.5 md:hidden">
-            {data.topics.map((t) => (
+            {visibleTopics.map((t) => (
               <li key={t.id} className="card space-y-2 !p-3.5">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
@@ -122,7 +405,7 @@ export default function Syllabus() {
             <table className="w-full text-sm">
               <thead><tr><th>Subject</th><th>Chapter</th><th>Status</th><th>Completed on</th>{canEdit && <th><span className="sr-only">Action</span></th>}</tr></thead>
               <tbody>
-                {data.topics.map((t) => (
+                {visibleTopics.map((t) => (
                   <tr key={t.id}>
                     <td className="font-semibold text-navy">{t.subject}</td>
                     <td>{t.chapter_name}</td>
@@ -147,6 +430,16 @@ export default function Syllabus() {
             </table>
           </div>
         </>
+      )}
+
+      {canEdit && (
+        <ImportModal
+          open={importOpen}
+          onClose={() => setImportOpen(false)}
+          classes={classes}
+          classId={classId}
+          onImported={onImported}
+        />
       )}
     </div>
   )

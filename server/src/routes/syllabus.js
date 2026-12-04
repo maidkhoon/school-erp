@@ -44,13 +44,23 @@ r.get('/', async (req, res) => {
   res.json({ topics, summary })
 })
 
+const VALID_STATUS = ['pending', 'in_progress', 'completed']
+
+function normalizeStatus(raw) {
+  const s = String(raw ?? '').trim().toLowerCase().replace(/[\s-]+/g, '_')
+  if (!s) return 'pending'
+  if (s === 'done' || s === 'complete') return 'completed'
+  if (s === 'ongoing') return 'in_progress'
+  return VALID_STATUS.includes(s) ? s : null
+}
+
 r.post('/', requireRole('admin', 'teacher'), async (req, res) => {
   const { classId, subject, chapterName, status = 'pending' } = req.body || {}
   const cid = Number(classId)
   const sub = String(subject || '').trim().slice(0, 80)
   const chap = String(chapterName || '').trim().slice(0, 140)
   if (!cid || !sub || !chap) return res.status(400).json({ error: 'Class, subject, and chapter name required' })
-  if (!['pending', 'in_progress', 'completed'].includes(status)) return res.status(400).json({ error: 'Invalid status' })
+  if (!VALID_STATUS.includes(status)) return res.status(400).json({ error: 'Invalid status' })
   if (!(await canAccessClass(req.user, cid))) return res.status(403).json({ error: 'Not your class' })
 
   try {
@@ -65,6 +75,97 @@ r.post('/', requireRole('admin', 'teacher'), async (req, res) => {
     if (e.code === '23505') return res.status(409).json({ error: 'Chapter already exists for this subject' })
     throw e
   }
+})
+
+r.post('/import', requireRole('admin', 'teacher'), async (req, res) => {
+  const rawRows = Array.isArray(req.body?.rows)
+    ? req.body.rows
+    : Array.isArray(req.body?.items)
+      ? req.body.items
+      : null
+  if (!rawRows) return res.status(400).json({ error: 'rows array required' })
+  if (rawRows.length > 500) return res.status(400).json({ error: 'Import at most 500 chapters at a time' })
+
+  const defaultCid = req.body?.classId ? Number(req.body.classId) : null
+  if (defaultCid && !(await canAccessClass(req.user, defaultCid))) {
+    return res.status(403).json({ error: 'Not your class' })
+  }
+
+  const sid = req.user.school_id
+  const classCache = new Map()
+  const accessCache = new Map()
+  const checkAccess = async (cid) => {
+    if (accessCache.has(cid)) return accessCache.get(cid)
+    const ok = await canAccessClass(req.user, cid)
+    accessCache.set(cid, ok)
+    return ok
+  }
+  const resolveClass = async (name, section) => {
+    const key = `${name.toLowerCase()}::${section.toLowerCase()}`
+    if (classCache.has(key)) return classCache.get(key)
+    const { rows } = await q(
+      'SELECT id FROM classes WHERE school_id=$1 AND LOWER(TRIM(name))=LOWER($2) AND LOWER(TRIM(section))=LOWER($3)',
+      [sid, name, section],
+    )
+    const cid = rows[0]?.id || null
+    classCache.set(key, cid)
+    return cid
+  }
+
+  let added = 0
+  let skipped = 0
+  const errors = []
+  const today = todayIST()
+
+  for (const [i, raw] of rawRows.entries()) {
+    if (!raw || typeof raw !== 'object') {
+      errors.push(`Row ${i + 1}: Invalid row`)
+      continue
+    }
+    const rowClass = String(raw.class ?? raw.class_name ?? '').trim()
+    const rowSection = String(raw.section ?? '').trim()
+    let cid = defaultCid
+    if (rowClass) {
+      cid = await resolveClass(rowClass, rowSection)
+      if (!cid) {
+        errors.push(`Row ${i + 1}: Class "${rowClass}${rowSection ? ` ${rowSection}` : ''}" not found`)
+        continue
+      }
+      if (!(await checkAccess(cid))) {
+        errors.push(`Row ${i + 1}: Not allowed for class "${rowClass}${rowSection ? ` ${rowSection}` : ''}"`)
+        continue
+      }
+    }
+    if (!cid) {
+      errors.push(`Row ${i + 1}: Class is required`)
+      continue
+    }
+
+    const sub = String(raw.subject ?? '').trim().slice(0, 80)
+    const chap = String(raw.chapterName ?? raw.chapter_name ?? raw.chapter ?? raw.topic ?? raw.title ?? '').trim().slice(0, 140)
+    if (!sub || !chap) {
+      errors.push(`Row ${i + 1}: Subject and chapter name are required`)
+      continue
+    }
+
+    const status = normalizeStatus(raw.status)
+    if (!status) {
+      errors.push(`Row ${i + 1}: Invalid status "${raw.status}"`)
+      continue
+    }
+
+    const { rowCount } = await q(
+      `INSERT INTO syllabus_topics (school_id, class_id, subject, chapter_name, status, completed_on, updated_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7)
+       ON CONFLICT (class_id, subject, chapter_name) DO NOTHING`,
+      [sid, cid, sub, chap, status, status === 'completed' ? today : null, req.user.id],
+    )
+    if (rowCount > 0) added++
+    else skipped++
+  }
+
+  audit(req, 'syllabus.import', 'syllabus_topic', null, { classId: defaultCid, added, skipped, errors: errors.length })
+  res.json({ added, skipped, errors })
 })
 
 r.put('/:id', requireRole('admin', 'teacher'), async (req, res) => {

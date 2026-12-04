@@ -57,6 +57,24 @@ try {
   check('syllabus summary shows 50%', syl.status === 200 && syl.body.summary[0].percent === 50)
   check('other school blocked from school A syllabus class', (await call('GET', `/syllabus?classId=${clsA.id}`, null, tb)).status === 403)
 
+  // 2b. Bulk Syllabus Import
+  const imp1 = await call('POST', '/syllabus/import', {
+    classId: clsA.id,
+    rows: [
+      { subject: 'Science', chapterName: 'Ch 1 Crop Production', status: 'completed' },
+      { subject: 'Science', chapterName: 'Ch 2 Microorganisms' },
+      { subject: 'Maths', chapterName: 'Ch 1 Linear Eq' }, // duplicate of t1
+      { subject: '', chapterName: 'Missing subject' },
+    ],
+  }, tt)
+  check('bulk syllabus import adds new chapters, skips duplicates, reports row errors', imp1.status === 200 && imp1.body.added === 2 && imp1.body.skipped === 1 && imp1.body.errors.length === 1)
+  const imp2 = await call('POST', '/syllabus/import', {
+    classId: clsA.id,
+    rows: [{ subject: 'Science', chapterName: 'Ch 1 Crop Production' }],
+  }, tt)
+  check('re-importing same chapter is idempotent (skipped=1)', imp2.status === 200 && imp2.body.added === 0 && imp2.body.skipped === 1)
+  check('other school blocked from importing into school A class', (await call('POST', '/syllabus/import', { classId: clsA.id, rows: [{ subject: 'Art', chapterName: 'Sketching' }] }, tb)).status === 403)
+
   // 3. Direct DB RLS check
   if (process.env.APP_DATABASE_URL) {
     const app = new pg.Client({ connectionString: process.env.APP_DATABASE_URL })
