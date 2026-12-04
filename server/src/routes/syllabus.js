@@ -207,6 +207,151 @@ function parseAiSyllabusItems(rawText, defaultSubject = '') {
   return out
 }
 
+function trimSyllabusPreamble(rawText) {
+  const s = String(rawText || '').trim()
+  if (s.length <= 8000) return s
+  const idx = s.search(/Courses?\s+of\s+Study|COURSE\s+STRUCTURE|CONTENTS|SYLLABUS\s+AND\s+WEIGHTAGE/i)
+  return idx > 200 && idx < s.length - 400 ? s.slice(Math.max(0, idx - 60), idx + 11940) : s.slice(0, 12000)
+}
+
+function fallbackExtractChapters(rawText, defaultSubject = '') {
+  const sub = String(defaultSubject || '').trim().slice(0, 80)
+  if (!sub) return []
+  let s = String(rawText || '')
+  const idx = s.search(/Courses?\s+of\s+Study|COURSE\s+STRUCTURE|CONTENTS/i)
+  if (idx > 0) s = s.slice(idx)
+  const stopIdx = s.search(/\n\s*(Unit\s+No\.|Unit[-\s]+I\b|Detailed\s+Syllabus|Practical|Prescribed\s+Books|SCHEME\s+OF\s+ASSESSMENT)/i)
+  const scan = stopIdx > 120 ? s.slice(0, stopIdx) : s.slice(0, 7000)
+  const seen = new Set()
+  const out = []
+
+  for (const rawLine of scan.split(/\r?\n/)) {
+    const line = rawLine.trim().replace(/\s+/g, ' ')
+    if (!line || line.length < 4 || line.length > 130) continue
+    if (/^(Unit|Questions?|Marks?|Total|Time|One Paper|No\.|S\.?\s*No|Courses? of Study|COURSE STRUCTURE)/i.test(line)) continue
+    if (/^\d+\s+Questions?\b|\b\d+\s+Marks?\b/i.test(line)) continue
+    const ch = line.match(/^(?:Chapter|Ch|Unit)[-\s.]*([0-9IVX]+)\s*[:.\-–]?\s*(.+)$/i)
+      || line.match(/^(\d{1,2})\s*[.)]?\s+([A-Z][A-Za-z0-9\s,&'’\-–():/.?!+"]{2,})$/)
+    if (!ch) continue
+    const cleaned = line.replace(/[:\-\s]+$/, '').replace(/\s+\d{1,3}$/, '').trim()
+    if (cleaned.length < 4) continue
+    const normKey = cleaned.replace(/^(?:Chapter|Ch)[-\s.]*\d+\s*[:.\-–]?\s*|^\d{1,2}[.)]?\s+/i, '').toLowerCase()
+    if (seen.has(normKey)) continue
+    seen.add(normKey)
+    out.push({ subject: sub, chapterName: cleaned.slice(0, 140) })
+    if (out.length >= 200) break
+  }
+  return out
+}
+
+async function extractSyllabusWithAi({ rawText, classLabel, defaultSubject = '' }) {
+  const subHint = String(defaultSubject || '').trim().slice(0, 80)
+  const textSlice = trimSyllabusPreamble(rawText)
+  const resp = await fetch(nvidiaUrl(), {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${nvidiaKey()}`,
+    },
+    body: JSON.stringify({
+      model: nvidiaModel(),
+      temperature: 0.1,
+      max_tokens: 2000,
+      messages: [
+        {
+          role: 'system',
+          content:
+            'You extract school syllabus chapters into strict JSON. Return ONLY valid JSON in the exact format {"items":[{"subject":"Subject Name","chapterName":"Chapter / Topic Name"}]} with no markdown or extra commentary. Rules: (1) Include only real academic subjects and chapters/units/topics. (2) Ignore school names, dates, page numbers, exam rules, marks weightage totals, and signatures. (3) Split multiple chapters on the same line into separate items. (4) Keep chapterName concise (<= 140 chars), preserving chapter number if given. (5) Never invent chapters not in the source text.',
+        },
+        {
+          role: 'user',
+          content: `Target class: ${classLabel}${subHint ? `\nDefault subject (use if subject is not explicitly stated): ${subHint}` : ''}\n\nSyllabus content:\n${textSlice}`,
+        },
+      ],
+    }),
+    signal: AbortSignal.timeout(30000),
+  })
+  const data = await resp.json().catch(() => ({}))
+  const content = data?.choices?.[0]?.message?.content?.trim()
+  if (!resp.ok || !content) {
+    const err = new Error(data?.error?.message || 'NVIDIA AI could not read this syllabus right now. Try again.')
+    err.status = 502
+    throw err
+  }
+  return {
+    items: parseAiSyllabusItems(content, subHint),
+    model: data.model || nvidiaModel(),
+  }
+}
+
+async function insertBulkTopics({ schoolId, classId, items, userId }) {
+  let added = 0
+  let skipped = 0
+  for (const it of items) {
+    const { rowCount } = await q(
+      `INSERT INTO syllabus_topics (school_id, class_id, subject, chapter_name, status, completed_on, updated_by)
+       VALUES ($1,$2,$3,$4,'pending',NULL,$5)
+       ON CONFLICT (class_id, subject, chapter_name) DO NOTHING`,
+      [schoolId, classId, it.subject, it.chapterName, userId],
+    )
+    if (rowCount > 0) added++
+    else skipped++
+  }
+  return { added, skipped }
+}
+
+function isSafePublicHttpsUrl(rawUrl) {
+  try {
+    const u = new URL(String(rawUrl || '').trim())
+    if (u.protocol !== 'https:') return null
+    const host = u.hostname.toLowerCase()
+    if (!host || host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal')) return null
+    if (/^(127\.|10\.|192\.168\.|169\.254\.|0\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host)) return null
+    if (host === '::1' || host.startsWith('[::1]') || host.startsWith('[fe80:') || host.startsWith('[fc') || host.startsWith('[fd')) return null
+    return u.toString()
+  } catch {
+    return null
+  }
+}
+
+const HPBOSE_URL = 'https://hpbose.org/Syllabus.aspx'
+let hpboseCache = { at: 0, data: null }
+
+const FETCH_HEADERS = { 'User-Agent': 'Mozilla/5.0 (compatible; SchoolERP/1.0)' }
+
+async function loadHpboseCatalog() {
+  if (hpboseCache.data && Date.now() - hpboseCache.at < 3600_000) return hpboseCache.data
+  const resp = await fetch(HPBOSE_URL, { headers: FETCH_HEADERS, signal: AbortSignal.timeout(30000) })
+  if (!resp.ok) throw new Error(`Could not load HPBOSE website (${resp.status})`)
+  const html = await resp.text()
+  const secs = [...html.matchAll(/<div class="act-regulation-page-hdr">[\s\S]*?<h4>([\s\S]*?)<\/h4>[\s\S]*?<ul>([\s\S]*?)<\/ul>/gi)]
+  const classes = []
+  for (const [, rawHeading, ul] of secs) {
+    const name = rawHeading.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
+    if (!name || /other links|vocational/i.test(name)) continue
+    const subjects = []
+    for (const [, href, rawLabel] of ul.matchAll(/<a[^>]+href=["']([^"']+\.pdf)["'][^>]*>([\s\S]*?)<\/a>/gi)) {
+      const title = rawLabel.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
+      const subject = title.replace(/^Syllabus\s+for\s+/i, '').trim() || title
+      const url = new URL(href, HPBOSE_URL).toString()
+      subjects.push({ subject, title, url })
+    }
+    if (subjects.length) classes.push({ name, subjects })
+  }
+  const data = { source: HPBOSE_URL, classes }
+  if (classes.length) hpboseCache = { at: Date.now(), data }
+  return data
+}
+
+// Lists class-wise subject syllabus PDFs directly from HPBOSE (https://hpbose.org/Syllabus.aspx).
+r.get('/hpbose', requireRole('admin', 'teacher'), async (_req, res) => {
+  try {
+    res.json(await loadHpboseCatalog())
+  } catch (e) {
+    res.status(502).json({ error: e.message || 'Could not reach hpbose.org right now.' })
+  }
+})
+
 // Extracts readable text from an uploaded syllabus document (PDF, DOCX, XLSX, PPTX, TXT/CSV, or image) without storing the file.
 r.post('/extract-doc', requireRole('admin', 'teacher'), express.raw({ type: 'application/octet-stream', limit: '6mb' }), async (req, res) => {
   if (!Buffer.isBuffer(req.body) || !req.body.length) return res.status(400).json({ error: 'Empty document' })
@@ -226,7 +371,7 @@ r.post('/ai-parse', requireRole('admin', 'teacher'), async (req, res) => {
   const cid = Number(classId)
   if (!cid || !(await canAccessClass(req.user, cid))) return res.status(403).json({ error: 'Not your class' })
 
-  const rawText = String(text || '').trim().slice(0, 12000)
+  const rawText = String(text || '').trim().slice(0, 16000)
   if (!rawText) return res.status(400).json({ error: 'No readable syllabus text found.' })
   if (!nvidiaKey()) {
     return res.status(503).json({ error: 'NVIDIA AI is not configured yet. Set NVIDIA_API_KEY on the server.' })
@@ -234,75 +379,107 @@ r.post('/ai-parse', requireRole('admin', 'teacher'), async (req, res) => {
 
   const cls = (await q('SELECT name, section FROM classes WHERE id=$1 AND school_id=$2', [cid, req.user.school_id])).rows[0]
   const classLabel = cls ? `${cls.name} ${cls.section || ''}`.trim() : 'this class'
-  const subHint = String(defaultSubject || '').trim().slice(0, 80)
 
   let items
   let usedModel = nvidiaModel()
   try {
-    const resp = await fetch(nvidiaUrl(), {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${nvidiaKey()}`,
-      },
-      body: JSON.stringify({
-        model: nvidiaModel(),
-        temperature: 0.1,
-        max_tokens: 2000,
-        messages: [
-          {
-            role: 'system',
-            content:
-              'You extract school syllabus chapters into strict JSON. Return ONLY valid JSON in the exact format {"items":[{"subject":"Subject Name","chapterName":"Chapter / Topic Name"}]} with no markdown or extra commentary. Rules: (1) Include only real academic subjects and chapters/units/topics. (2) Ignore school names, dates, page numbers, exam rules, marks weightage totals, and signatures. (3) Split multiple chapters on the same line into separate items. (4) Keep chapterName concise (<= 140 chars), preserving chapter number if given. (5) Never invent chapters not in the source text.',
-          },
-          {
-            role: 'user',
-            content: `Target class: ${classLabel}${subHint ? `\nDefault subject (use if subject is not explicitly stated): ${subHint}` : ''}\n\nSyllabus content:\n${rawText}`,
-          },
-        ],
-      }),
-      signal: AbortSignal.timeout(30000),
-    })
-    const data = await resp.json().catch(() => ({}))
-    const content = data?.choices?.[0]?.message?.content?.trim()
-    if (!resp.ok || !content) {
-      return res.status(502).json({ error: data?.error?.message || 'NVIDIA AI could not read this syllabus right now. Try again.' })
-    }
-    usedModel = data.model || usedModel
-    items = parseAiSyllabusItems(content, subHint)
+    const out = await extractSyllabusWithAi({ rawText, classLabel, defaultSubject })
+    items = out.items
+    usedModel = out.model
   } catch (e) {
     if (e instanceof SyntaxError) {
       return res.status(502).json({ error: 'AI returned an unreadable format. Try pasting clearer syllabus text.' })
     }
-    return res.status(502).json({ error: e.name === 'TimeoutError' ? 'NVIDIA AI took too long to respond. Try again.' : 'Could not reach NVIDIA AI service.' })
+    return res.status(e.status || 502).json({ error: e.name === 'TimeoutError' ? 'NVIDIA AI took too long to respond. Try again.' : (e.message || 'Could not reach NVIDIA AI service.') })
   }
 
   if (!items.length) {
     return res.status(422).json({ error: 'AI could not find clear subjects and chapters in this syllabus.' })
   }
 
-  let added = 0
-  let skipped = 0
-  if (autoAdd) {
-    for (const it of items) {
-      const { rowCount } = await q(
-        `INSERT INTO syllabus_topics (school_id, class_id, subject, chapter_name, status, completed_on, updated_by)
-         VALUES ($1,$2,$3,$4,'pending',NULL,$5)
-         ON CONFLICT (class_id, subject, chapter_name) DO NOTHING`,
-        [req.user.school_id, cid, it.subject, it.chapterName, req.user.id],
-      )
-      if (rowCount > 0) added++
-      else skipped++
-    }
-  }
+  const counts = autoAdd ? await insertBulkTopics({ schoolId: req.user.school_id, classId: cid, items, userId: req.user.id }) : { added: 0, skipped: 0 }
 
   audit(req, autoAdd ? 'syllabus.ai_import' : 'syllabus.ai_parse', 'syllabus_topic', null, {
     classId: cid,
     extracted: items.length,
-    added,
-    skipped,
+    ...counts,
   })
-  res.json({ items, added, skipped, model: usedModel })
+  res.json({ items, ...counts, model: usedModel })
+})
+
+// Fetches syllabus PDF(s) or page(s) from HPBOSE / public HTTPS URL, extracts chapters (via AI or structured fallback), and adds to class.
+r.post('/import-url', requireRole('admin', 'teacher'), async (req, res) => {
+  const { classId, urls, url, subject = '' } = req.body || {}
+  const cid = Number(classId)
+  if (!cid || !(await canAccessClass(req.user, cid))) return res.status(403).json({ error: 'Not your class' })
+
+  const list = Array.isArray(urls) ? urls : url ? [{ url, subject }] : []
+  if (!list.length) return res.status(400).json({ error: 'At least one URL is required' })
+  if (list.length > 15) return res.status(400).json({ error: 'Import at most 15 syllabus links at a time' })
+
+  const cls = (await q('SELECT name, section FROM classes WHERE id=$1 AND school_id=$2', [cid, req.user.school_id])).rows[0]
+  const classLabel = cls ? `${cls.name} ${cls.section || ''}`.trim() : 'this class'
+
+  let totalAdded = 0
+  let totalSkipped = 0
+  let usedAi = false
+  const allItems = []
+  const results = []
+
+  for (const entry of list) {
+    const rawUrl = typeof entry === 'string' ? entry : entry?.url
+    const subj = String((typeof entry === 'object' ? entry?.subject : '') || subject || '').trim().slice(0, 80)
+    const safeUrl = isSafePublicHttpsUrl(rawUrl)
+    if (!safeUrl) {
+      results.push({ url: String(rawUrl || ''), subject: subj, added: 0, skipped: 0, error: 'Only valid public HTTPS URLs are allowed' })
+      continue
+    }
+
+    try {
+      const rFetch = await fetch(safeUrl, { headers: FETCH_HEADERS, signal: AbortSignal.timeout(30000) })
+      if (!rFetch.ok) throw new Error(`HTTP ${rFetch.status}`)
+      const contentType = String(rFetch.headers.get('content-type') || '').toLowerCase()
+      const buf = Buffer.from(await rFetch.arrayBuffer())
+      if (!buf.length) throw new Error('Empty file')
+      if (buf.length > 6 * 1024 * 1024) throw new Error('File larger than 6 MB')
+
+      let text = ''
+      if (contentType.includes('text/html')) {
+        text = buf.toString('utf8').replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<[^>]+>/gi, ' ').replace(/\s+/g, ' ').trim()
+      } else {
+        const fileName = new URL(safeUrl).pathname.split('/').pop() || 'syllabus.pdf'
+        const out = await extractDocumentText(buf, { name: fileName, type: contentType.split(';')[0] })
+        text = out.text || ''
+        if (!text && out.note) throw new Error(out.note)
+      }
+      if (!text.trim()) throw new Error('No readable text found in document')
+
+      let items = []
+      if (nvidiaKey()) {
+        try {
+          const aiOut = await extractSyllabusWithAi({ rawText: text, classLabel, defaultSubject: subj })
+          items = aiOut.items
+          usedAi = true
+        } catch {
+          items = fallbackExtractChapters(text, subj)
+        }
+      } else {
+        items = fallbackExtractChapters(text, subj)
+      }
+
+      if (!items.length) throw new Error('Could not detect chapters in this file')
+      const counts = await insertBulkTopics({ schoolId: req.user.school_id, classId: cid, items, userId: req.user.id })
+      totalAdded += counts.added
+      totalSkipped += counts.skipped
+      allItems.push(...items)
+      results.push({ url: safeUrl, subject: subj || items[0]?.subject || '', extracted: items.length, ...counts })
+    } catch (e) {
+      results.push({ url: safeUrl, subject: subj, added: 0, skipped: 0, error: e.message || 'Failed to import URL' })
+    }
+  }
+
+  audit(req, 'syllabus.import_url', 'syllabus_topic', null, { classId: cid, links: list.length, added: totalAdded, skipped: totalSkipped, usedAi })
+  res.json({ added: totalAdded, skipped: totalSkipped, usedAi, items: allItems, results })
 })
 
 r.put('/:id', requireRole('admin', 'teacher'), async (req, res) => {

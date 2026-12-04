@@ -63,8 +63,35 @@ function parsePastedLines(text, defaultSubject) {
   return out
 }
 
+function matchHpboseClass(erpName, hpboseClasses) {
+  const n = String(erpName || '').toLowerCase()
+  const rules = [
+    [/\b(12|xii|plus\s*two|\+2)\b/, 'plus two'],
+    [/\b(11|xi|plus\s*one|\+1)\b/, 'plus one'],
+    [/\b(10|x|matric)\b/, 'matric'],
+    [/\b(9|ix|ninth)\b/, 'ninth'],
+    [/\b(8|viii|middle)\b/, 'middle'],
+    [/\b(7|vii|seventh)\b/, 'seventh'],
+    [/\b(6|vi|sixth)\b/, 'sixth'],
+  ]
+  for (const [rx, target] of rules) {
+    if (rx.test(n)) {
+      const hit = hpboseClasses.find((c) => c.name.toLowerCase().includes(target))
+      if (hit) return hit.name
+    }
+  }
+  return hpboseClasses[0]?.name || ''
+}
+
 function ImportModal({ open, onClose, classes, classId, onImported }) {
-  const [mode, setMode] = useState('ai')
+  const [mode, setMode] = useState('hpbose')
+  const [hpMode, setHpMode] = useState('catalog') // 'catalog' | 'custom'
+  const [hpData, setHpData] = useState(null)
+  const [hpLoading, setHpLoading] = useState(false)
+  const [hpClass, setHpClass] = useState('')
+  const [hpPicked, setHpPicked] = useState([])
+  const [customUrl, setCustomUrl] = useState('')
+  const [customSub, setCustomSub] = useState('')
   const [aiFile, setAiFile] = useState(null)
   const [aiSubject, setAiSubject] = useState('')
   const [aiText, setAiText] = useState('')
@@ -84,18 +111,38 @@ function ImportModal({ open, onClose, classes, classId, onImported }) {
   const otherClasses = useMemo(() => classes.filter((c) => String(c.id) !== String(classId)), [classes, classId])
   const currentClass = classes.find((c) => String(c.id) === String(classId))
 
+  const loadHpbose = useCallback(() => {
+    setHpLoading(true)
+    setErr('')
+    api('/syllabus/hpbose')
+      .then((d) => {
+        setHpData(d)
+        const def = matchHpboseClass(currentClass?.name, d.classes || [])
+        setHpClass(def)
+        setHpPicked([])
+      })
+      .catch((e) => setErr(e.message))
+      .finally(() => setHpLoading(false))
+  }, [currentClass?.name])
+
   useEffect(() => {
     if (!open) return
     setErr('')
     setAiStatus('')
     if (!copyFrom && otherClasses[0]) setCopyFrom(String(otherClasses[0].id))
-  }, [open, copyFrom, otherClasses])
+    if (mode === 'hpbose' && hpMode === 'catalog' && !hpData && !hpLoading) loadHpbose()
+  }, [open, mode, hpMode, hpData, hpLoading, loadHpbose, copyFrom, otherClasses])
 
   useEffect(() => {
     if (!open || mode !== 'copy' || !copyFrom) return
     setCopyTopics([])
     api(`/syllabus?classId=${copyFrom}`).then((d) => setCopyTopics(d.topics || [])).catch((e) => setErr(e.message))
   }, [open, mode, copyFrom])
+
+  const hpSubjects = useMemo(
+    () => (hpData?.classes?.find((c) => c.name === hpClass)?.subjects || []),
+    [hpData, hpClass],
+  )
 
   const pasteRows = useMemo(() => parsePastedLines(pasteText, pasteSubject), [pasteText, pasteSubject])
   const copyRows = useMemo(
@@ -215,7 +262,42 @@ function ImportModal({ open, onClose, classes, classId, onImported }) {
     }
   }
 
+  async function importFromUrl() {
+    const selected = hpMode === 'catalog'
+      ? hpSubjects.filter((s) => hpPicked.includes(s.url)).map((s) => ({ url: s.url, subject: s.subject }))
+      : [{ url: customUrl.trim(), subject: customSub.trim() }]
+    if (!selected.length || !selected[0].url) return setErr('Select at least one subject or enter a valid HTTPS URL.')
+
+    setBusy(true)
+    setErr('')
+    setAiStatus(`Downloading & extracting ${selected.length} syllabus file${selected.length === 1 ? '' : 's'}…`)
+    try {
+      const r = await api('/syllabus/import-url', {
+        method: 'POST',
+        body: { classId: Number(classId), urls: selected },
+      })
+      const failed = (r.results || []).filter((x) => x.error)
+      if (r.added === 0 && r.skipped === 0 && failed.length) {
+        return setErr(failed.map((f) => `${f.subject || 'URL'}: ${f.error}`).join('; '))
+      }
+      setHpPicked([])
+      setCustomUrl('')
+      const warn = failed.length ? `${failed.length} link(s) failed` : ''
+      onImported(
+        { added: r.added, skipped: r.skipped, errors: failed.map((f) => `${f.subject || 'Link'}: ${f.error}`) },
+        `Imported from ${hpMode === 'catalog' ? 'HPBOSE' : 'URL'}${r.usedAi ? ' (AI)' : ''}${warn ? ` · ${warn}` : ''}`,
+      )
+      onClose()
+    } catch (x) {
+      setErr(x.message)
+    } finally {
+      setBusy(false)
+      setAiStatus('')
+    }
+  }
+
   const tabs = [
+    ['hpbose', '🌐 HPBOSE / URL'],
     ['ai', '✨ AI Auto-Import'],
     ['csv', 'CSV file'],
     ['paste', 'Paste list'],
@@ -228,6 +310,119 @@ function ImportModal({ open, onClose, classes, classId, onImported }) {
     <Modal open={open} onClose={onClose} title={`Import syllabus${currentClass ? ` · ${currentClass.name} ${currentClass.section || ''}` : ''}`} maxWidth="max-w-lg">
       <div className="space-y-4">
         <Tabs items={tabs} value={mode} onChange={(m) => { setMode(m); setErr('') }} label="Import method" />
+
+        {mode === 'hpbose' && (
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                className={`btn !min-h-9 !text-xs ${hpMode === 'catalog' ? '' : 'btn-alt'}`}
+                onClick={() => { setHpMode('catalog'); setErr('') }}
+                disabled={busy}
+              >
+                HPBOSE Official
+              </button>
+              <button
+                type="button"
+                className={`btn !min-h-9 !text-xs ${hpMode === 'custom' ? '' : 'btn-alt'}`}
+                onClick={() => { setHpMode('custom'); setErr('') }}
+                disabled={busy}
+              >
+                Custom URL
+              </button>
+            </div>
+
+            {hpMode === 'catalog' ? (
+              hpLoading ? (
+                <p className="py-4 text-center text-sm text-muted">Loading syllabus list from hpbose.org…</p>
+              ) : !hpData?.classes?.length ? (
+                <div className="space-y-2 rounded-xl border border-[var(--navy-border)] bg-surface-2/50 p-3 text-xs text-muted">
+                  <p>Could not load HPBOSE syllabus catalog.</p>
+                  <button type="button" className="btn btn-alt !min-h-9 !text-xs" onClick={loadHpbose}>Retry</button>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <Field id="hp-cls" label="HPBOSE Class (from hpbose.org)">
+                    <select
+                      id="hp-cls"
+                      className="inp"
+                      value={hpClass}
+                      onChange={(e) => { setHpClass(e.target.value); setHpPicked([]) }}
+                      disabled={busy}
+                    >
+                      {hpData.classes.map((c) => (
+                        <option key={c.name} value={c.name}>{c.name} ({c.subjects.length} subjects)</option>
+                      ))}
+                    </select>
+                  </Field>
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-semibold text-ink">Select subjects to import ({hpPicked.length}/{hpSubjects.length})</span>
+                      <button
+                        type="button"
+                        className="font-semibold text-navy underline"
+                        disabled={busy}
+                        onClick={() => setHpPicked(hpPicked.length === hpSubjects.length ? [] : hpSubjects.map((s) => s.url))}
+                      >
+                        {hpPicked.length === hpSubjects.length ? 'Clear all' : 'Select all'}
+                      </button>
+                    </div>
+                    <div className="grid max-h-48 grid-cols-1 gap-1.5 overflow-y-auto rounded-xl border border-[var(--navy-border)] p-2 sm:grid-cols-2">
+                      {hpSubjects.map((s) => {
+                        const checked = hpPicked.includes(s.url)
+                        return (
+                          <label
+                            key={s.url}
+                            className={`flex min-h-10 cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+                              checked ? 'border-navy bg-[var(--navy-soft)] text-navy' : 'border-transparent bg-surface-2/50 text-ink hover:bg-surface-2'
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              className="h-4 w-4 shrink-0"
+                              checked={checked}
+                              disabled={busy}
+                              onChange={() => setHpPicked((prev) => (prev.includes(s.url) ? prev.filter((u) => u !== s.url) : [...prev, s.url]))}
+                            />
+                            <span className="truncate">{s.subject}</span>
+                          </label>
+                        )
+                      })}
+                    </div>
+                    {hpPicked.length > 15 && (
+                      <p className="text-xs text-danger">Please select at most 15 subjects per batch.</p>
+                    )}
+                  </div>
+                </div>
+              )
+            ) : (
+              <div className="space-y-3">
+                <Field id="curl" label="Syllabus PDF or webpage URL (HTTPS)">
+                  <input
+                    id="curl"
+                    type="url"
+                    className="inp"
+                    value={customUrl}
+                    onChange={(e) => setCustomUrl(e.target.value)}
+                    placeholder="https://hpbose.org/Admin/Upload/Sylla.Math.9.27.06.2024.pdf"
+                    disabled={busy}
+                  />
+                </Field>
+                <Field id="csub" label="Subject name (optional)">
+                  <input
+                    id="csub"
+                    className="inp"
+                    value={customSub}
+                    onChange={(e) => setCustomSub(e.target.value)}
+                    placeholder="e.g. Mathematics"
+                    disabled={busy}
+                  />
+                </Field>
+              </div>
+            )}
+          </div>
+        )}
 
         {mode === 'ai' && (
           <div className="space-y-3">
@@ -392,7 +587,16 @@ function ImportModal({ open, onClose, classes, classId, onImported }) {
 
         <div className="grid grid-cols-2 gap-2 pt-1 sm:flex sm:justify-end">
           <button type="button" className="btn btn-alt" onClick={onClose} disabled={busy}>Cancel</button>
-          {mode === 'ai' && aiPreview.length === 0 ? (
+          {mode === 'hpbose' ? (
+            <button
+              type="button"
+              className="btn btn-saf"
+              disabled={busy || (hpMode === 'catalog' ? (!hpPicked.length || hpPicked.length > 15) : !customUrl.trim())}
+              onClick={importFromUrl}
+            >
+              {busy ? (aiStatus || 'Importing…') : hpMode === 'catalog' ? `Import ${hpPicked.length || ''} subject${hpPicked.length === 1 ? '' : 's'}` : 'Import from URL'}
+            </button>
+          ) : mode === 'ai' && aiPreview.length === 0 ? (
             <button
               type="button"
               className="btn btn-saf"

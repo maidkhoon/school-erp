@@ -93,6 +93,13 @@ try {
   const aiRes = await call('POST', '/syllabus/ai-parse', { classId: clsA.id, text: 'Physics: Ch 1 Motion' }, tt)
   check('ai-parse returns 503 without key or 200 with key', [200, 503].includes(aiRes.status))
 
+  // 2d. URL / HPBOSE import guards (SSRF & tenancy)
+  check('import-url blocks other school class', (await call('POST', '/syllabus/import-url', { classId: clsA.id, url: 'https://hpbose.org/Admin/Upload/Sylla.Math.9.27.06.2024.pdf' }, tb)).status === 403)
+  check('import-url rejects empty url list', (await call('POST', '/syllabus/import-url', { classId: clsA.id, urls: [] }, tt)).status === 400)
+  const ssrf = await call('POST', '/syllabus/import-url', { classId: clsA.id, url: 'http://127.0.0.1:4000/api/health', subject: 'Test' }, tt)
+  check('import-url rejects private/non-https URLs (SSRF guard)', ssrf.status === 200 && ssrf.body.added === 0 && ssrf.body.results?.[0]?.error?.includes('HTTPS'))
+  check('accountant blocked from hpbose catalog', (await call('GET', '/syllabus/hpbose', null, tacc)).status === 403)
+
   // 3. Direct DB RLS check
   if (process.env.APP_DATABASE_URL) {
     const app = new pg.Client({ connectionString: process.env.APP_DATABASE_URL })
