@@ -75,6 +75,24 @@ try {
   check('re-importing same chapter is idempotent (skipped=1)', imp2.status === 200 && imp2.body.added === 0 && imp2.body.skipped === 1)
   check('other school blocked from importing into school A class', (await call('POST', '/syllabus/import', { classId: clsA.id, rows: [{ subject: 'Art', chapterName: 'Sketching' }] }, tb)).status === 403)
 
+  // 2c. AI Syllabus Extract & Parse guards
+  const extRes = await fetch(base + '/syllabus/extract-doc', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/octet-stream',
+      Authorization: `Bearer ${tt}`,
+      'X-File-Name': 'syllabus.txt',
+      'X-File-Type': 'text/plain',
+    },
+    body: 'Physics:\n1. Motion\n2. Laws of Motion',
+  })
+  const extBody = await extRes.json()
+  check('extract-doc reads uploaded syllabus file text', extRes.status === 200 && extBody.text.includes('Laws of Motion'))
+  check('ai-parse rejects empty text', (await call('POST', '/syllabus/ai-parse', { classId: clsA.id, text: '   ' }, tt)).status === 400)
+  check('ai-parse blocks other school class', (await call('POST', '/syllabus/ai-parse', { classId: clsA.id, text: 'Maths: Ch 1' }, tb)).status === 403)
+  const aiRes = await call('POST', '/syllabus/ai-parse', { classId: clsA.id, text: 'Physics: Ch 1 Motion' }, tt)
+  check('ai-parse returns 503 without key or 200 with key', [200, 503].includes(aiRes.status))
+
   // 3. Direct DB RLS check
   if (process.env.APP_DATABASE_URL) {
     const app = new pg.Client({ connectionString: process.env.APP_DATABASE_URL })

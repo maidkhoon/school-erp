@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { api, downloadCsv } from '../api'
+import { api, downloadCsv, getToken } from '../api'
 import { useAuth } from '../App'
 import { Alert, Badge, EmptyState, Field, Modal, PageHeader, Tabs } from '../components/ui'
+
+const MAX_AI_FILE = 5.5 * 1024 * 1024
+const kb = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`)
 
 const NEXT_STATUS = { pending: 'in_progress', in_progress: 'completed', completed: 'pending' }
 const TONE = { pending: 'neutral', in_progress: 'warn', completed: 'success' }
@@ -61,7 +64,13 @@ function parsePastedLines(text, defaultSubject) {
 }
 
 function ImportModal({ open, onClose, classes, classId, onImported }) {
-  const [mode, setMode] = useState('csv')
+  const [mode, setMode] = useState('ai')
+  const [aiFile, setAiFile] = useState(null)
+  const [aiSubject, setAiSubject] = useState('')
+  const [aiText, setAiText] = useState('')
+  const [aiAutoAdd, setAiAutoAdd] = useState(true)
+  const [aiPreview, setAiPreview] = useState([])
+  const [aiStatus, setAiStatus] = useState('')
   const [csvRows, setCsvRows] = useState([])
   const [csvName, setCsvName] = useState('')
   const [pasteSubject, setPasteSubject] = useState('')
@@ -78,6 +87,7 @@ function ImportModal({ open, onClose, classes, classId, onImported }) {
   useEffect(() => {
     if (!open) return
     setErr('')
+    setAiStatus('')
     if (!copyFrom && otherClasses[0]) setCopyFrom(String(otherClasses[0].id))
   }, [open, copyFrom, otherClasses])
 
@@ -92,7 +102,7 @@ function ImportModal({ open, onClose, classes, classId, onImported }) {
     () => copyTopics.map((t) => ({ subject: t.subject, chapterName: t.chapter_name, status: copyStatus ? t.status : 'pending' })),
     [copyTopics, copyStatus],
   )
-  const activeRows = mode === 'csv' ? csvRows : mode === 'paste' ? pasteRows : copyRows
+  const activeRows = mode === 'ai' ? aiPreview : mode === 'csv' ? csvRows : mode === 'paste' ? pasteRows : copyRows
 
   async function pickCsv(e) {
     const file = e.target.files?.[0]
@@ -109,6 +119,78 @@ function ImportModal({ open, onClose, classes, classId, onImported }) {
     }
   }
 
+  function pickAiFile(e) {
+    const f = e.target.files?.[0]
+    e.target.value = ''
+    if (!f) return
+    if (f.size > MAX_AI_FILE) return setErr('File is too big (max 5.5 MB).')
+    if (!f.size) return setErr('That file is empty.')
+    setErr('')
+    setAiFile(f)
+    setAiPreview([])
+  }
+
+  async function runAi() {
+    if (!aiFile && !aiText.trim()) return setErr('Upload a syllabus file or paste syllabus text first.')
+    setBusy(true)
+    setErr('')
+    setAiPreview([])
+    try {
+      let combined = ''
+      if (aiFile) {
+        setAiStatus(`Reading ${aiFile.name}…`)
+        const lower = (aiFile.name || '').toLowerCase()
+        if (aiFile.type?.startsWith('text/') || /\.(txt|csv|md)$/.test(lower)) {
+          combined = (await aiFile.text()).slice(0, 12000)
+        } else {
+          const r = await fetch('/api/syllabus/extract-doc', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/octet-stream',
+              Authorization: `Bearer ${getToken()}`,
+              'X-File-Name': encodeURIComponent(aiFile.name || 'syllabus'),
+              'X-File-Type': aiFile.type || '',
+            },
+            body: new Uint8Array(await aiFile.arrayBuffer()),
+          })
+          const ext = await r.json().catch(() => ({}))
+          if (!r.ok) throw new Error(ext.error || 'Could not read the uploaded file.')
+          if (ext.text) combined = ext.text
+          else if (ext.note && !aiText.trim()) throw new Error(ext.note)
+        }
+      }
+      if (aiText.trim()) {
+        combined = combined ? `${combined}\n\n${aiText.trim()}` : aiText.trim()
+      }
+      if (!combined.trim()) throw new Error('Could not extract readable text from that file.')
+
+      setAiStatus('AI is understanding subjects & chapters…')
+      const res = await api('/syllabus/ai-parse', {
+        method: 'POST',
+        body: {
+          classId: Number(classId),
+          text: combined.slice(0, 12000),
+          defaultSubject: aiSubject.trim(),
+          autoAdd: aiAutoAdd,
+        },
+      })
+      if (aiAutoAdd) {
+        setAiFile(null)
+        setAiText('')
+        setAiPreview([])
+        onImported(res, `AI understood ${res.items?.length || 0} chapters`)
+        onClose()
+      } else {
+        setAiPreview(res.items || [])
+      }
+    } catch (x) {
+      setErr(x.message)
+    } finally {
+      setBusy(false)
+      setAiStatus('')
+    }
+  }
+
   async function submit() {
     if (!activeRows.length) return
     setBusy(true)
@@ -121,6 +203,9 @@ function ImportModal({ open, onClose, classes, classId, onImported }) {
       setCsvRows([])
       setCsvName('')
       setPasteText('')
+      setAiPreview([])
+      setAiFile(null)
+      setAiText('')
       onImported(r)
       onClose()
     } catch (x) {
@@ -131,6 +216,7 @@ function ImportModal({ open, onClose, classes, classId, onImported }) {
   }
 
   const tabs = [
+    ['ai', '✨ AI Auto-Import'],
     ['csv', 'CSV file'],
     ['paste', 'Paste list'],
     ...(otherClasses.length > 0 ? [['copy', 'Copy from class']] : []),
@@ -142,6 +228,70 @@ function ImportModal({ open, onClose, classes, classId, onImported }) {
     <Modal open={open} onClose={onClose} title={`Import syllabus${currentClass ? ` · ${currentClass.name} ${currentClass.section || ''}` : ''}`} maxWidth="max-w-lg">
       <div className="space-y-4">
         <Tabs items={tabs} value={mode} onChange={(m) => { setMode(m); setErr('') }} label="Import method" />
+
+        {mode === 'ai' && (
+          <div className="space-y-3">
+            <p className="rounded-xl border border-[var(--navy-border)] bg-surface-2/50 p-3 text-xs text-muted">
+              Upload any syllabus file (<strong className="text-ink">PDF, Word, Excel, PowerPoint, photo/screenshot, TXT/CSV</strong>) or paste raw text — AI automatically detects subjects &amp; chapters and adds them.
+            </p>
+
+            <div className="space-y-2">
+              <label className="btn btn-alt w-full cursor-pointer">
+                {aiFile ? `📄 ${aiFile.name} (${kb(aiFile.size)})` : 'Upload syllabus file or photo'}
+                <input
+                  type="file"
+                  accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv"
+                  className="sr-only"
+                  onChange={pickAiFile}
+                  disabled={busy}
+                />
+              </label>
+              {aiFile && (
+                <button type="button" className="text-xs font-semibold text-danger underline" onClick={() => setAiFile(null)} disabled={busy}>
+                  Remove selected file
+                </button>
+              )}
+            </div>
+
+            <Field
+              id="ai-sub"
+              label="Subject hint (optional)"
+              hint="Useful if the file only covers one subject and doesn't name it on every heading."
+            >
+              <input
+                id="ai-sub"
+                className="inp"
+                value={aiSubject}
+                onChange={(e) => setAiSubject(e.target.value)}
+                placeholder="e.g. Science (leave blank for multi-subject)"
+                disabled={busy}
+              />
+            </Field>
+
+            <Field id="ai-txt" label="Or paste syllabus text (optional)">
+              <textarea
+                id="ai-txt"
+                rows={4}
+                className="inp text-xs sm:text-sm"
+                value={aiText}
+                onChange={(e) => { setAiText(e.target.value); setAiPreview([]) }}
+                placeholder="Paste chapters, unit table, or WhatsApp syllabus message here…"
+                disabled={busy}
+              />
+            </Field>
+
+            <label className="flex items-center gap-2 text-sm text-ink">
+              <input
+                type="checkbox"
+                className="h-4 w-4"
+                checked={aiAutoAdd}
+                onChange={(e) => setAiAutoAdd(e.target.checked)}
+                disabled={busy}
+              />
+              Automatically add extracted chapters to this class
+            </label>
+          </div>
+        )}
 
         {mode === 'csv' && (
           <div className="space-y-3">
@@ -217,11 +367,23 @@ function ImportModal({ open, onClose, classes, classId, onImported }) {
               Ready to import {activeRows.length} chapter{activeRows.length === 1 ? '' : 's'}
               {subjectCount > 0 ? ` across ${subjectCount} subject${subjectCount === 1 ? '' : 's'}` : ''}
             </p>
-            <ul className="max-h-28 space-y-0.5 overflow-y-auto text-muted">
-              {activeRows.slice(0, 6).map((r, i) => (
-                <li key={i} className="truncate">• <strong className="text-ink">{r.subject || '?'}</strong>: {r.chapterName || '?'}</li>
+            <ul className="max-h-36 space-y-1 overflow-y-auto text-muted">
+              {(mode === 'ai' ? activeRows : activeRows.slice(0, 6)).map((r, i) => (
+                <li key={i} className="flex items-center justify-between gap-2">
+                  <span className="min-w-0 truncate">• <strong className="text-ink">{r.subject || '?'}</strong>: {r.chapterName || '?'}</span>
+                  {mode === 'ai' && (
+                    <button
+                      type="button"
+                      className="shrink-0 font-bold text-danger"
+                      aria-label={`Remove ${r.chapterName}`}
+                      onClick={() => setAiPreview((list) => list.filter((_, idx) => idx !== i))}
+                    >
+                      ×
+                    </button>
+                  )}
+                </li>
               ))}
-              {activeRows.length > 6 && <li>…and {activeRows.length - 6} more</li>}
+              {mode !== 'ai' && activeRows.length > 6 && <li>…and {activeRows.length - 6} more</li>}
             </ul>
           </div>
         )}
@@ -230,9 +392,20 @@ function ImportModal({ open, onClose, classes, classId, onImported }) {
 
         <div className="grid grid-cols-2 gap-2 pt-1 sm:flex sm:justify-end">
           <button type="button" className="btn btn-alt" onClick={onClose} disabled={busy}>Cancel</button>
-          <button type="button" className="btn btn-saf" disabled={busy || !activeRows.length} onClick={submit}>
-            {busy ? 'Importing…' : `Import ${activeRows.length || ''} chapter${activeRows.length === 1 ? '' : 's'}`}
-          </button>
+          {mode === 'ai' && aiPreview.length === 0 ? (
+            <button
+              type="button"
+              className="btn btn-saf"
+              disabled={busy || (!aiFile && !aiText.trim())}
+              onClick={runAi}
+            >
+              {busy ? (aiStatus || 'Analyzing…') : aiAutoAdd ? '✨ Read & Add with AI' : '✨ Preview with AI'}
+            </button>
+          ) : (
+            <button type="button" className="btn btn-saf" disabled={busy || !activeRows.length} onClick={submit}>
+              {busy ? 'Importing…' : `Import ${activeRows.length || ''} chapter${activeRows.length === 1 ? '' : 's'}`}
+            </button>
+          )}
         </div>
       </div>
     </Modal>
@@ -283,8 +456,8 @@ export default function Syllabus() {
     catch (x) { setMsg({ err: true, text: x.message }) }
   }
 
-  function onImported(r) {
-    const parts = [`Added ${r.added}`]
+  function onImported(r, prefix) {
+    const parts = [`${prefix ? `${prefix} · ` : ''}Added ${r.added}`]
     if (r.skipped) parts.push(`skipped ${r.skipped} duplicate${r.skipped === 1 ? '' : 's'}`)
     if (r.errors?.length) parts.push(`issues: ${r.errors.slice(0, 3).join('; ')}`)
     setMsg({ err: r.errors?.length > 0 && r.added === 0, text: `${parts.join(', ')}.` })

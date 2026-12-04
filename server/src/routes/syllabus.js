@@ -1,6 +1,11 @@
-import { Router } from 'express'
+import express, { Router } from 'express'
 import { q, audit, todayIST } from '../db.js'
 import { requireAuth, requireSchool, requireRole, canAccessClass } from '../auth.js'
+import { extractDocumentText } from '../docExtract.js'
+
+const nvidiaKey = () => process.env.NVIDIA_API_KEY
+const nvidiaUrl = () => process.env.NVIDIA_API_URL || 'https://integrate.api.nvidia.com/v1/chat/completions'
+const nvidiaModel = () => process.env.NVIDIA_MODEL || 'nvidia/nemotron-3.5-bolt-e4b'
 
 const r = Router()
 r.use(requireAuth, requireSchool)
@@ -166,6 +171,138 @@ r.post('/import', requireRole('admin', 'teacher'), async (req, res) => {
 
   audit(req, 'syllabus.import', 'syllabus_topic', null, { classId: defaultCid, added, skipped, errors: errors.length })
   res.json({ added, skipped, errors })
+})
+
+function parseAiSyllabusItems(rawText, defaultSubject = '') {
+  let s = String(rawText || '').trim()
+  const fenced = s.match(/```(?:json)?\s*([\s\S]*?)```/i)
+  if (fenced) s = fenced[1].trim()
+
+  const startObj = s.indexOf('{')
+  const startArr = s.indexOf('[')
+  const start = startObj === -1 ? startArr : startArr === -1 ? startObj : Math.min(startObj, startArr)
+  if (start > 0) s = s.slice(start)
+  const endObj = s.lastIndexOf('}')
+  const endArr = s.lastIndexOf(']')
+  const end = Math.max(endObj, endArr)
+  if (end > 0) s = s.slice(0, end + 1)
+
+  const parsed = JSON.parse(s)
+  const list = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.items) ? parsed.items : Array.isArray(parsed?.chapters) ? parsed.chapters : []
+  const fallbackSub = String(defaultSubject || '').trim().slice(0, 80)
+  const seen = new Set()
+  const out = []
+
+  for (const it of list) {
+    if (!it || typeof it !== 'object') continue
+    const subject = String(it.subject || fallbackSub).trim().slice(0, 80)
+    const chapterName = String(it.chapterName ?? it.chapter_name ?? it.chapter ?? it.topic ?? it.title ?? '').trim().slice(0, 140)
+    if (!subject || !chapterName) continue
+    const key = `${subject.toLowerCase()}::${chapterName.toLowerCase()}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push({ subject, chapterName })
+    if (out.length >= 300) break
+  }
+  return out
+}
+
+// Extracts readable text from an uploaded syllabus document (PDF, DOCX, XLSX, PPTX, TXT/CSV, or image) without storing the file.
+r.post('/extract-doc', requireRole('admin', 'teacher'), express.raw({ type: 'application/octet-stream', limit: '6mb' }), async (req, res) => {
+  if (!Buffer.isBuffer(req.body) || !req.body.length) return res.status(400).json({ error: 'Empty document' })
+  const name = decodeURIComponent(String(req.get('x-file-name') || 'file')).slice(0, 120)
+  const type = String(req.get('x-file-type') || '').slice(0, 100)
+  try {
+    const out = await extractDocumentText(req.body, { name, type })
+    res.json(out)
+  } catch {
+    res.json({ text: '', note: 'Could not read this document' })
+  }
+})
+
+// Uses NVIDIA NIM AI to structure raw syllabus text into subjects + chapters, and optionally auto-adds them to the class.
+r.post('/ai-parse', requireRole('admin', 'teacher'), async (req, res) => {
+  const { classId, text, defaultSubject = '', autoAdd = true } = req.body || {}
+  const cid = Number(classId)
+  if (!cid || !(await canAccessClass(req.user, cid))) return res.status(403).json({ error: 'Not your class' })
+
+  const rawText = String(text || '').trim().slice(0, 12000)
+  if (!rawText) return res.status(400).json({ error: 'No readable syllabus text found.' })
+  if (!nvidiaKey()) {
+    return res.status(503).json({ error: 'NVIDIA AI is not configured yet. Set NVIDIA_API_KEY on the server.' })
+  }
+
+  const cls = (await q('SELECT name, section FROM classes WHERE id=$1 AND school_id=$2', [cid, req.user.school_id])).rows[0]
+  const classLabel = cls ? `${cls.name} ${cls.section || ''}`.trim() : 'this class'
+  const subHint = String(defaultSubject || '').trim().slice(0, 80)
+
+  let items
+  let usedModel = nvidiaModel()
+  try {
+    const resp = await fetch(nvidiaUrl(), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${nvidiaKey()}`,
+      },
+      body: JSON.stringify({
+        model: nvidiaModel(),
+        temperature: 0.1,
+        max_tokens: 2000,
+        messages: [
+          {
+            role: 'system',
+            content:
+              'You extract school syllabus chapters into strict JSON. Return ONLY valid JSON in the exact format {"items":[{"subject":"Subject Name","chapterName":"Chapter / Topic Name"}]} with no markdown or extra commentary. Rules: (1) Include only real academic subjects and chapters/units/topics. (2) Ignore school names, dates, page numbers, exam rules, marks weightage totals, and signatures. (3) Split multiple chapters on the same line into separate items. (4) Keep chapterName concise (<= 140 chars), preserving chapter number if given. (5) Never invent chapters not in the source text.',
+          },
+          {
+            role: 'user',
+            content: `Target class: ${classLabel}${subHint ? `\nDefault subject (use if subject is not explicitly stated): ${subHint}` : ''}\n\nSyllabus content:\n${rawText}`,
+          },
+        ],
+      }),
+      signal: AbortSignal.timeout(30000),
+    })
+    const data = await resp.json().catch(() => ({}))
+    const content = data?.choices?.[0]?.message?.content?.trim()
+    if (!resp.ok || !content) {
+      return res.status(502).json({ error: data?.error?.message || 'NVIDIA AI could not read this syllabus right now. Try again.' })
+    }
+    usedModel = data.model || usedModel
+    items = parseAiSyllabusItems(content, subHint)
+  } catch (e) {
+    if (e instanceof SyntaxError) {
+      return res.status(502).json({ error: 'AI returned an unreadable format. Try pasting clearer syllabus text.' })
+    }
+    return res.status(502).json({ error: e.name === 'TimeoutError' ? 'NVIDIA AI took too long to respond. Try again.' : 'Could not reach NVIDIA AI service.' })
+  }
+
+  if (!items.length) {
+    return res.status(422).json({ error: 'AI could not find clear subjects and chapters in this syllabus.' })
+  }
+
+  let added = 0
+  let skipped = 0
+  if (autoAdd) {
+    for (const it of items) {
+      const { rowCount } = await q(
+        `INSERT INTO syllabus_topics (school_id, class_id, subject, chapter_name, status, completed_on, updated_by)
+         VALUES ($1,$2,$3,$4,'pending',NULL,$5)
+         ON CONFLICT (class_id, subject, chapter_name) DO NOTHING`,
+        [req.user.school_id, cid, it.subject, it.chapterName, req.user.id],
+      )
+      if (rowCount > 0) added++
+      else skipped++
+    }
+  }
+
+  audit(req, autoAdd ? 'syllabus.ai_import' : 'syllabus.ai_parse', 'syllabus_topic', null, {
+    classId: cid,
+    extracted: items.length,
+    added,
+    skipped,
+  })
+  res.json({ items, added, skipped, model: usedModel })
 })
 
 r.put('/:id', requireRole('admin', 'teacher'), async (req, res) => {
